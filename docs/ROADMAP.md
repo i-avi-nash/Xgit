@@ -1,7 +1,7 @@
 # Xgit staged delivery plan
 
 Date: 2026-11-26  
-Status: planned; no implementation gates passed.
+Status: phase 00.1 baseline implemented with partial Windows verification; no phase completion gates passed.
 
 ## Outcome
 

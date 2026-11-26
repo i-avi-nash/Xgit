@@ -1,0 +1,32 @@
+**********************
+PowerShell transcript start
+Start time: 20261126213029
+Username: ZOOKA\jhani
+RunAs User: ZOOKA\jhani
+Configuration Name: 
+Machine: ZOOKA (Microsoft Windows NT 10.0.26200.0)
+Host Application: C:\Program Files\WindowsApps\OpenAI.CodexPrimaryRuntime.v26-1117-835-0_26.1117.835.0_x64__3k8sg7r9htsxt\dependencies\native\powershell\pwsh.dll -Command try { [Console]::OutputEncoding=[System.Text.Encoding]::UTF8 } catch {}
+$env:PATH = "$env:USERPROFILE/.cargo/bin;$env:PATH"; Start-Transcript -Path artifacts/build-local.log; rustc -Vv; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; cargo -V; cargo fmt --all -- --check; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; cargo clippy --workspace --all-targets --locked -- -D warnings; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; cargo test --workspace --locked; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; cargo build --release --locked; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; ./target/x86_64-pc-windows-msvc/release/xgit.exe; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; Stop-Transcript
+Process ID: 9540
+PSVersion: 7.6.9
+PSEdition: Core
+GitCommitId: 7.6.9
+OS: Microsoft Windows 10.0.26200
+Platform: Win32NT
+PSCompatibleVersions: 1.0, 2.0, 3.0, 4.0, 5.0, 5.1, 6.0, 7.0
+PSRemotingProtocolVersion: 2.4
+SerializationVersion: 1.1.0.1
+WSManStackVersion: 3.0
+**********************
+Transcript started, output file is artifacts/build-local.log
+
+
+
+
+
+
+
+**********************
+PowerShell transcript end
+End time: 20261126213039
+**********************

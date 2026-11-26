@@ -1,6 +1,6 @@
 # Stage 00: Windows feasibility and performance baseline
 
-Status: Planned  
+Status: In progress; phase 00.1 verification blocked
 Depends on: None  
 Owner: project maintainer / implementing contributor  
 Tracking: [current status](../STATUS.md)
@@ -20,7 +20,7 @@ Repository accessible; product direction accepted. Record toolchain and Windows 
 
 ## Phase 00.1: Build and benchmark harness
 
-Status: Planned
+Status: Implemented; verification blocked. See [evidence](../evidence/00.1.md).
 
 ### Development steps
 
