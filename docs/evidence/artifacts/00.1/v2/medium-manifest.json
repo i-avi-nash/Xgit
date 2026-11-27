@@ -1,0 +1,12 @@
+{
+  "fixtureVersion": 2,
+  "size": "medium",
+  "seed": 42,
+  "trackedFiles": 20000,
+  "commits": 100000,
+  "dirtyFiles": 100,
+  "bytesPerFile": 256,
+  "history": "linear; initial tree then one cyclic file edit per commit",
+  "head": "434158ca3f7bf4c03b1170b188ade32546d91d53",
+  "tree": "38050c7356c30044eae69e9b8b05b97461dccc9d"
+}

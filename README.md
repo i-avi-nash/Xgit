@@ -4,10 +4,9 @@ A fast, efficient, Windows-first native Git workbench built with Rust.
 
 ## Project state
 
-Phase 00.1 is in progress: an MSVC Rust workspace, Windows CI workflow and offline
-repository fixture/benchmark scripts are implemented. Smoke and small fixtures were
-verified locally on Windows 11. Rust build checks pass; hosted CI verification is pending;
-there is no native application UI yet. See [current evidence](docs/evidence/00.1.md).
+Phase 00.1 is complete.
+The MSVC workspace, Windows CI and offline fixture/benchmark harness passed local
+Windows and hosted CI checks. There is no native application UI yet. See [evidence](docs/evidence/00.1.md).
 
 ## Product direction
 

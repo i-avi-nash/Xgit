@@ -1,0 +1,40 @@
+**********************
+PowerShell transcript start
+Start time: 20261127092712
+Username: runnervmhh3zg\runneradmin
+RunAs User: runnervmhh3zg\runneradmin
+Configuration Name: 
+Machine: runnervmhh3zg (Microsoft Windows NT 10.0.20348.0)
+Host Application: C:\Program Files\PowerShell\7\pwsh.dll -command . 'D:\a\_temp\c0278581-e663-4f98-b0e4-140cdb80513e.ps1'
+Process ID: 3188
+PSVersion: 7.6.10
+PSEdition: Core
+GitCommitId: 7.6.10
+OS: Microsoft Windows 10.0.20348
+Platform: Win32NT
+PSCompatibleVersions: 1.0, 2.0, 3.0, 4.0, 5.0, 5.1, 6.0, 7.0
+PSRemotingProtocolVersion: 2.4
+SerializationVersion: 1.1.0.1
+WSManStackVersion: 3.0
+**********************
+Transcript started, output file is artifacts/fixtures.log
+Verifying D:\a\Xgit\Xgit\artifacts\fixture-pair\a\repo
+Checking exact bytes for 1000 files
+Checking Git object integrity
+Verifying D:\a\Xgit\Xgit\artifacts\fixture-pair\b\repo
+Checking exact bytes for 1000 files
+Checking Git object integrity
+PS>TerminatingError(): "Destination must not exist: D:\a\Xgit\Xgit\artifacts\fixture-pair\a"
+PASS: small fixture pair, object integrity, counts, contents, dirty/index state and destination refusal.
+
+operation samples failures p50Ms p95Ms
+--------- ------- -------- ----- -----
+startup        20        0 30.83 42.53
+status         20        0 55.42 57.47
+history        20        0 64.14 67.42
+diff           20        0 46.18 50.91
+
+**********************
+PowerShell transcript end
+End time: 20261127092724
+**********************
