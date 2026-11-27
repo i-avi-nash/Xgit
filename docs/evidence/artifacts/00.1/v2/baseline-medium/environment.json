@@ -1,0 +1,30 @@
+{
+  "revision": "a77050e0f3aedfc28b513a189b6d4bf7b15009f0",
+  "sourceDirty": true,
+  "timestampUtc": "2026-11-27T09:53:52.9249725Z",
+  "git": "git version 2.47.1.windows.2",
+  "gitExecutable": "C:\\Program Files\\Git\\cmd\\git.exe",
+  "powershell": "7.6.6",
+  "os": "Microsoft Windows NT 10.0.26200.0",
+  "cpu": "Intel(R) Core(TM) i7-8550U CPU @ 1.80GHz",
+  "ramBytes": 12777201664,
+  "gpu": [
+    "Intel(R) UHD Graphics 620"
+  ],
+  "fixture": {
+    "fixtureVersion": 2,
+    "size": "medium",
+    "seed": 42,
+    "trackedFiles": 20000,
+    "commits": 100000,
+    "dirtyFiles": 100,
+    "bytesPerFile": 256,
+    "history": "linear; initial tree then one cyclic file edit per commit",
+    "head": "434158ca3f7bf4c03b1170b188ade32546d91d53",
+    "tree": "38050c7356c30044eae69e9b8b05b97461dccc9d"
+  },
+  "iterations": 20,
+  "warmup": 3,
+  "scope": "Git CLI elapsed wall time including process creation and output capture; no Rust/UI measurement",
+  "cachePolicy": "Each sample starts a new Git process. OS cache is uncontrolled. First observation is not cold OS cache. Warm-cache samples follow warmup."
+}

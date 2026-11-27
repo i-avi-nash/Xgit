@@ -1,15 +1,19 @@
 # Delivery status
 
-Updated: 2026-11-26
+Updated: 2026-11-27
 
 ## Current state
 
-The staged plan is documented. No application implementation or runtime verification has been completed.
-Documentation consistency checks do not count as phase completion.
+Phase 00.1 implementation is present on `codex/stage-00-build-baseline`: minimal Rust
+workspace, Windows CI, deterministic fixtures and Git CLI measurement harness.
+Rust 1.91.1, MSVC and the Windows SDK are installed; all local Rust build checks pass.
+Revision 2 smoke, small, medium and stress fixture pairs passed. Hosted Windows CI passed.
+Desktop Git CLI benchmarks and raw samples are retained in phase evidence.
+Phase 00.1 is complete; no native UI is implemented.
 
 | Stage | Status | Completed phases | Evidence |
 |---|---|---|---|
-| [00 Windows feasibility and performance baseline](stages/00-feasibility.md) | Planned | None | Not run |
+| [00 Windows feasibility and performance baseline](stages/00-feasibility.md) | In progress; 00.1 complete | 00.1 | [00.1 evidence](evidence/00.1.md) |
 | [01 Application foundation and Windows shell](stages/01-foundation.md) | Planned | None | Not run |
 | [02 Repository discovery and working-tree status](stages/02-repository-status.md) | Planned | None | Not run |
 | [03 History graph and read-only diff workbench](stages/03-history-diff.md) | Planned | None | Not run |
@@ -22,14 +26,13 @@ Documentation consistency checks do not count as phase completion.
 
 ## Next action
 
-Begin Stage 00, phase 00.1: introduce the Windows/MSVC workspace, CI baseline and deterministic benchmark fixture specification.
-Then implement the GPUI feasibility prototype before finalizing the UI framework.
-Read [Stage 00](stages/00-feasibility.md) and [testing requirements](TESTING.md) first.
+Publish the Phase 00.1 completion evidence, confirm its Windows CI run, then start
+Phase 00.2: the GPUI feasibility prototype. See [evidence](evidence/00.1.md).
 
 ## Open decisions and dependencies
 
 - GPUI is a candidate, not yet verified for Xgit.
-- Exact Rust/Git/UI dependency versions and minimum supported Git version require the Stage 00 investigation.
+- Rust baseline pinned to 1.91.1; local fixture tests used Git 2.47.1.windows.2. Minimum supported Git and UI dependency versions remain undecided.
 - Windows desktop access is required for graphics/input/accessibility/performance verification; Linux-only results are insufficient.
 - Product license, signing provider and release credentials are not selected.
 - Initial platform: Windows 11 x64. ARM64, WSL backend and network shares require separate evidence.

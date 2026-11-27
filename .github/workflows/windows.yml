@@ -1,0 +1,64 @@
+name: Windows baseline
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      fixture:
+        description: Fixture pair to verify (stress is expensive)
+        type: choice
+        options: [small, medium, stress]
+        default: small
+permissions:
+  contents: read
+jobs:
+  baseline:
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned MSVC Rust toolchain
+        shell: pwsh
+        run: |
+          rustup toolchain install 1.91.1 --profile minimal --component rustfmt --component clippy --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build and check
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path artifacts -Force | Out-Null
+          Start-Transcript -Path artifacts/build.log
+          git rev-parse HEAD
+          rustc -Vv
+          cargo -V
+          git --version
+          cargo fmt --all -- --check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --workspace --locked
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build --release --locked
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & target/x86_64-pc-windows-msvc/release/xgit.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Stop-Transcript
+      - name: Verify deterministic fixtures and measure Git baseline
+        shell: pwsh
+        env:
+          FIXTURE_SIZE: ${{ inputs.fixture || 'small' }}
+        run: |
+          Start-Transcript -Path artifacts/fixtures.log
+          ./scripts/Test-Fixtures.ps1 -Destination artifacts/fixture-pair -Size $env:FIXTURE_SIZE
+          ./scripts/Measure-Baseline.ps1 -Fixture artifacts/fixture-pair/a -Output artifacts/benchmark
+          Stop-Transcript
+      - name: Retain revision-labelled evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-baseline-${{ github.sha }}
+          path: |
+            artifacts/build.log
+            artifacts/fixtures.log
+            artifacts/fixture-pair/*/manifest.json
+            artifacts/benchmark/
+          if-no-files-found: warn

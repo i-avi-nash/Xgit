@@ -1,0 +1,12 @@
+{
+  "fixtureVersion": 2,
+  "size": "smoke",
+  "seed": 42,
+  "trackedFiles": 20,
+  "commits": 30,
+  "dirtyFiles": 3,
+  "bytesPerFile": 256,
+  "history": "linear; initial tree then one cyclic file edit per commit",
+  "head": "df913aca8af2070ff5ab7558277d77ac591ad639",
+  "tree": "b0cca6f4c9ea74cbd3431a3ff1621f2687b84921"
+}

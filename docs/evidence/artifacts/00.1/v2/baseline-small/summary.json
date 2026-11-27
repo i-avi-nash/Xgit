@@ -1,0 +1,30 @@
+[
+  {
+    "operation": "startup",
+    "samples": 20,
+    "failures": 0,
+    "p50Ms": 90.0891,
+    "p95Ms": 105.6816
+  },
+  {
+    "operation": "status",
+    "samples": 20,
+    "failures": 0,
+    "p50Ms": 75.3987,
+    "p95Ms": 93.8037
+  },
+  {
+    "operation": "history",
+    "samples": 20,
+    "failures": 0,
+    "p50Ms": 83.0727,
+    "p95Ms": 102.1103
+  },
+  {
+    "operation": "diff",
+    "samples": 20,
+    "failures": 0,
+    "p50Ms": 72.4437,
+    "p95Ms": 85.6598
+  }
+]

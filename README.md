@@ -4,8 +4,9 @@ A fast, efficient, Windows-first native Git workbench built with Rust.
 
 ## Project state
 
-Planning initialized on 2026-11-26. Application implementation has not started.
-No runnable application, benchmark result, CI success, or Windows verification is claimed by this documentation.
+Phase 00.1 is complete.
+The MSVC workspace, Windows CI and offline fixture/benchmark harness passed local
+Windows and hosted CI checks. There is no native application UI yet. See [evidence](docs/evidence/00.1.md).
 
 ## Product direction
 
@@ -31,6 +32,7 @@ Complete phases in order and record evidence using the [phase evidence template]
 
 Use a focused branch and PR for each phase or cohesive module. Read the relevant stage plan before implementation.
 Keep each module testable and update status only after checking evidence. Do not implement the entire backlog in one change.
-Production code, dependency lockfiles and CI will be introduced in Stage 00/01.
+See [build and benchmark commands](docs/BENCHMARKS.md). The current Rust executable
+is a build-baseline entry point, not the planned Git workbench.
 
 Product licensing and distribution policy remain undecided. Do not infer the application's license from dependency licenses.

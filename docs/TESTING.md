@@ -1,6 +1,8 @@
 # Testing, verification and performance strategy
 
-Status: specification only. No test suite or application currently exists.
+Status: phase 00.1 fixture tests and Git CLI measurement harness exist; application
+testing and acceptance budgets remain planned. See [harness usage](BENCHMARKS.md)
+and [00.1 evidence](evidence/00.1.md).
 
 ## Evidence required
 
