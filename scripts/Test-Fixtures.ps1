@@ -39,7 +39,10 @@ foreach ($root in $pair) {
 # Existing paths must be refused before any modification.
 $before = Get-Content -LiteralPath (Join-Path $pair[0] 'manifest.json') -Raw
 $refused = $false
-try { & "$PSScriptRoot/New-Fixture.ps1" -Destination $pair[0] -Size $Size } catch { $refused = $true }
+try { & "$PSScriptRoot/New-Fixture.ps1" -Destination $pair[0] -Size $Size } catch {
+    if ($_.Exception.Message -cne "Destination must not exist: $($pair[0])") { throw }
+    $refused = $true
+}
 if (-not $refused -or $before -cne (Get-Content -LiteralPath (Join-Path $pair[0] 'manifest.json') -Raw)) {
     throw 'Existing destination safety check failed.'
 }

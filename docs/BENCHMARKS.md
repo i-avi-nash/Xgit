@@ -87,6 +87,7 @@ bounded by the selected synthetic workload, not a production process-service gua
 Each operation retains one first observation, three warmups and 20 measured warm-cache
 samples by default. OS caches are uncontrolled: neither first observation nor a new Git
 process means cold storage. Warm-process/app-cache measurements await the application.
+First observations are per operation; earlier operations may already have warmed the repository.
 JSONL retains every sample, including errors and outliers. Summary percentiles use nearest
 rank; any measured failure suppresses percentiles for that operation, and any failure
 causes a nonzero script result. Metadata includes Git executable/version, source revision
