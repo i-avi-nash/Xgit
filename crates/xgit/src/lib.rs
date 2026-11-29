@@ -967,6 +967,6 @@ mod tests {
             .discover_worktree(root.join("crates/xgit/src"))
             .unwrap();
 
-        assert_eq!(discovered.worktree(), root.as_path());
+        assert_eq!(discovered.worktree().canonicalize().unwrap(), root);
     }
 }
