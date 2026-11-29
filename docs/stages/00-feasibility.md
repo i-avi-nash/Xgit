@@ -1,6 +1,6 @@
 # Stage 00: Windows feasibility and performance baseline
 
-Status: In progress; phase 00.1 complete
+Status: In progress; phase 00.1 complete, phase 00.2 prototype implemented and awaiting Windows verification; Narrator/high-contrast checks deferred by user direction (2026-11-29)
 Depends on: None  
 Owner: project maintainer / implementing contributor  
 Tracking: [current status](../STATUS.md)
@@ -45,23 +45,23 @@ Do not mark this phase complete based on implementation alone.
 
 ## Phase 00.2: Native UI feasibility
 
-Status: Planned
+Status: In progress; prototype implementation underway, verification not run
 
 ### Development steps
 
-Prototype GPUI history rows, graph edges and side-by-side text with viewport virtualization. Exercise 100,000 synthetic rows without allocating one widget per row. Pin the candidate dependency revision; compare Iced only if acceptance criteria fail.
+Prototype GPUI history rows, graph edges and side-by-side text with viewport virtualization. Exercise 100,000 synthetic rows without allocating one widget per row. Pin the candidate dependency revision; compare another framework only if the remaining, non-deferred acceptance criteria fail.
 
 ### Testing steps
 
-Test keyboard traversal, selection/copy, Unicode/IME, Narrator, high contrast, 100/150/200% DPI, monitor changes, Intel integrated graphics and Remote Desktop. Measure visible frames and idle redraws.
+Test keyboard traversal, selection/copy, Unicode/IME, 100/150/200% DPI, monitor changes, Intel integrated graphics and Remote Desktop. Measure visible frames and idle redraws. Defer Narrator and high-contrast checks by user direction (2026-11-29); document known limitations. These deferred checks do not block phase completion.
 
 ### Verification steps
 
-Capture recordings and p50/p95 timings, working-set and GPU-memory observations. Record all accessibility and graphics limitations.
+Capture recordings and p50/p95 timings, working-set and GPU-memory observations. Record graphics limitations and the deferred accessibility limitation.
 
 ### Completion criteria
 
-Choose GPUI only if essential input/accessibility/display behavior passes; otherwise document and test the replacement. No silent accessibility waiver.
+Assess GPUI for the remaining input, display, graphics and performance criteria. Narrator and high-contrast checks are explicitly deferred by user direction (2026-11-29); retain the limitation in evidence and do not imply those checks passed. Deferred checks do not block phase completion.
 
 ### Required evidence
 
@@ -99,7 +99,7 @@ Windows feasibility results and chosen UI/backend decisions are documented. This
 
 - [ ] Every required phase has linked evidence and no unresolved blocking failure.
 - [ ] Correctness and affected regression tests pass on the recorded commit.
-- [ ] Required Windows verification is complete; absent access remains a blocker.
+- [ ] Required Windows verification is complete; absent access remains a blocker. User-deferred Narrator/high-contrast checks are excluded from this phase gate.
 - [ ] Performance impact and recovery behavior are recorded where relevant.
 - [ ] [STATUS.md](../STATUS.md) reflects actual results and next work.
 

@@ -39,6 +39,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo build --release --locked
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo clippy --workspace --all-targets --features ui-feasibility --locked -- -D warnings
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --workspace --features ui-feasibility --locked
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build --release --features ui-feasibility --bins --locked
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & target/x86_64-pc-windows-msvc/release/xgit.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Stop-Transcript
@@ -61,4 +67,6 @@ jobs:
             artifacts/fixtures.log
             artifacts/fixture-pair/*/manifest.json
             artifacts/benchmark/
+            target/x86_64-pc-windows-msvc/release/xgit-ui-feasibility.exe
+            target/x86_64-pc-windows-msvc/release/xgit-ime-feasibility.exe
           if-no-files-found: warn
