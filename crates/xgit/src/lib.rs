@@ -271,6 +271,93 @@ pub mod repo_service {
     }
 
     impl std::error::Error for StatusReadError {}
+
+    /// Resolves a user-selected directory through Git instead of guessing `.git` layout.
+    #[derive(Clone, Debug)]
+    pub struct RepositoryDiscoveryService {
+        executable: PathBuf,
+        process: GitProcessService,
+    }
+
+    impl RepositoryDiscoveryService {
+        pub fn new(executable: impl Into<PathBuf>) -> Self {
+            Self {
+                executable: executable.into(),
+                process: GitProcessService,
+            }
+        }
+
+        pub fn discover_worktree(
+            &self,
+            candidate: impl Into<PathBuf>,
+        ) -> Result<RepositoryIdentity, RepositoryDiscoveryError> {
+            let candidate = candidate.into();
+            let output = self.process.run(
+                GitCommand::new(&self.executable)
+                    .arg("-C")
+                    .arg(&candidate)
+                    .arg("rev-parse")
+                    .arg("--path-format=absolute")
+                    .arg("--show-toplevel")
+                    .arg("--git-common-dir")
+                    .timeout(Duration::from_secs(10)),
+            )?;
+            if !output.status.success() {
+                return Err(RepositoryDiscoveryError::NotAWorktree);
+            }
+            if output.stdout.was_truncated {
+                return Err(RepositoryDiscoveryError::OutputTruncated);
+            }
+            let text = std::str::from_utf8(&output.stdout.bytes)
+                .map_err(|_| RepositoryDiscoveryError::NonUtf8GitPath)?;
+            let mut lines = text.lines();
+            let root = lines.next().filter(|line| !line.is_empty());
+            let common = lines.next().filter(|line| !line.is_empty());
+            if root.is_none() || common.is_none() || lines.next().is_some() {
+                return Err(RepositoryDiscoveryError::MalformedResponse);
+            }
+            RepositoryIdentity::new(root.unwrap(), common.unwrap())
+                .map_err(|_| RepositoryDiscoveryError::MalformedResponse)
+        }
+    }
+
+    #[derive(Debug)]
+    pub enum RepositoryDiscoveryError {
+        Process(GitExecutionError),
+        NotAWorktree,
+        OutputTruncated,
+        NonUtf8GitPath,
+        MalformedResponse,
+    }
+
+    impl From<GitExecutionError> for RepositoryDiscoveryError {
+        fn from(error: GitExecutionError) -> Self {
+            Self::Process(error)
+        }
+    }
+
+    impl std::fmt::Display for RepositoryDiscoveryError {
+        fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::Process(_) => write!(formatter, "could not inspect the selected folder"),
+                Self::NotAWorktree => {
+                    write!(formatter, "the selected folder is not a Git worktree")
+                }
+                Self::OutputTruncated => {
+                    write!(formatter, "repository discovery output exceeded its limit")
+                }
+                Self::NonUtf8GitPath => write!(
+                    formatter,
+                    "Git returned an unsupported repository path encoding"
+                ),
+                Self::MalformedResponse => {
+                    write!(formatter, "Git returned malformed repository information")
+                }
+            }
+        }
+    }
+
+    impl std::error::Error for RepositoryDiscoveryError {}
 }
 
 pub mod git_backend {
@@ -717,7 +804,9 @@ mod tests {
     use super::{
         domain::*,
         git_backend::*,
-        repo_service::{RepositoryCoordinator, RepositoryStatusService},
+        repo_service::{
+            RepositoryCoordinator, RepositoryDiscoveryService, RepositoryStatusService,
+        },
         status,
     };
     use std::{path::PathBuf, time::Duration};
@@ -866,5 +955,18 @@ mod tests {
             .unwrap();
 
         assert!(snapshot.branch.head.is_some());
+    }
+
+    #[test]
+    fn discovery_resolves_a_nested_folder_to_its_worktree() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .canonicalize()
+            .unwrap();
+        let discovered = RepositoryDiscoveryService::new("git")
+            .discover_worktree(root.join("crates/xgit/src"))
+            .unwrap();
+
+        assert_eq!(discovered.worktree(), root.as_path());
     }
 }
