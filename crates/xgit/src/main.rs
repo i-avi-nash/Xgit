@@ -1,8 +1,8 @@
-//! Build-baseline executable; the native UI is gated on phase 00.2.
+//! Application entry point. The native shell arrives in Phase 01.3.
 fn main() {
     println!(
-        "Xgit {} — Windows feasibility baseline",
+        "Xgit {} — application foundation",
         env!("CARGO_PKG_VERSION")
     );
-    println!("Native UI is not implemented. See docs/STATUS.md for progress.");
+    println!("The native shell is planned for Phase 01.3. See docs/STATUS.md for progress.");
 }

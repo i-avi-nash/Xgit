@@ -1,6 +1,6 @@
 # Stage 01: Application foundation and Windows shell
 
-Status: Planned  
+Status: In progress; independent preparation only
 Depends on: Stage 00  
 Owner: project maintainer / implementing contributor  
 Tracking: [current status](../STATUS.md)
@@ -20,11 +20,16 @@ Required exit gates for Stage 00 have evidence. If unavailable, record a blocker
 
 ## Phase 01.1: Workspace and domain contracts
 
-Status: Planned
+Status: In progress; independent preparation only
 
 ### Development steps
 
 Create app, ui, domain, git_backend, repo_service, cache, platform_windows and test_support boundaries. Define repository identities, operation states, typed errors and opaque object IDs without assuming SHA-1 length.
+
+Current implementation is deliberately limited to the real `domain` and `repo_service`
+boundaries. Empty placeholder modules/crates are not created. The UI, Git backend,
+cache and Windows platform boundaries will be added only with their first concrete
+responsibilities.
 
 ### Testing steps
 

@@ -1,6 +1,6 @@
 # Delivery status
 
-Updated: 2026-11-27
+Updated: 2026-11-29
 
 ## Current state
 
@@ -9,12 +9,15 @@ workspace, Windows CI, deterministic fixtures and Git CLI measurement harness.
 Rust 1.91.1, MSVC and the Windows SDK are installed; all local Rust build checks pass.
 Revision 2 smoke, small, medium and stress fixture pairs passed. Hosted Windows CI passed.
 Desktop Git CLI benchmarks and raw samples are retained in phase evidence.
-Phase 00.1 is complete; no native UI is implemented.
+Phase 00.1 is complete. Phase 00.2 and 00.3 validation are in separate draft pull
+requests and still have Windows-only follow-up checks; they are not merged into this
+branch. Phase 01.1 has begun as independent, GUI-free foundation work and does not
+claim to satisfy the outstanding Stage 00 exit gates.
 
 | Stage | Status | Completed phases | Evidence |
 |---|---|---|---|
 | [00 Windows feasibility and performance baseline](stages/00-feasibility.md) | In progress; 00.1 complete | 00.1 | [00.1 evidence](evidence/00.1.md) |
-| [01 Application foundation and Windows shell](stages/01-foundation.md) | Planned | None | Not run |
+| [01 Application foundation and Windows shell](stages/01-foundation.md) | In progress; independent preparation only | 01.1 in progress | [01.1 evidence](evidence/01.1.md) |
 | [02 Repository discovery and working-tree status](stages/02-repository-status.md) | Planned | None | Not run |
 | [03 History graph and read-only diff workbench](stages/03-history-diff.md) | Planned | None | Not run |
 | [04 Staging, commits and safe local operations](stages/04-local-changes.md) | Planned | None | Not run |
@@ -26,8 +29,9 @@ Phase 00.1 is complete; no native UI is implemented.
 
 ## Next action
 
-Publish the Phase 00.1 completion evidence, confirm its Windows CI run, then start
-Phase 00.2: the GPUI feasibility prototype. See [evidence](evidence/00.1.md).
+Complete and merge the outstanding Stage 00 evidence only after its Windows follow-up
+checks are recorded. In parallel, finish and validate the GUI-independent 01.1 domain
+contracts; do not start the Windows shell before the Stage 00 gate is resolved.
 
 ## Open decisions and dependencies
 
