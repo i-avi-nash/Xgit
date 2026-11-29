@@ -85,14 +85,24 @@ unavailable matrix row Blocked with reason, never Passed by inference.
 
 ### Frames, idle redraws, and memory
 
-Use the prototype's frame/present instrumentation if provided. A CPU callback timer is
-only callback execution duration; it does not establish when or whether a frame was
-presented. Report those as separate measurements. Capture repeated scroll/selection
-actions and an idle window (at least 30 seconds after settling). Record sample count,
-warmup, p50/p95 callback duration, p50/p95 presented-frame interval or frame latency,
-and presented redraw count during idle. Preserve a timestamped screen recording to
-correlate visible stalls with the trace; include dropped/missed presentation data when
-available. Do not describe callback duration as frame time.
+Capture repeated scroll/selection actions and an idle window (at least 30 seconds after
+settling). Record sample count, warmup, p50/p95 presented-frame interval or frame
+latency, and presented redraw count during idle. Preserve a timestamped screen recording
+to correlate visible stalls with the trace; include dropped/missed presentation data when
+available. The app's render-entry trace is not a presentation measurement.
+
+To collect render-entry diagnostics, set `XGIT_UI_TRACE=1` before launching the history
+prototype. It logs render-entry index, elapsed milliseconds since the previous render
+entry, and previous visible-item counts to stderr. For example:
+
+```powershell
+$env:XGIT_UI_TRACE = '1'
+cargo run --release --locked --features ui-feasibility --bin xgit-ui-feasibility 2> docs/evidence/artifacts/00.2/render-entry.csv
+```
+
+The resulting records are diagnostic only: render-entry gaps do not measure CPU callback
+duration, GPU presentation, visible frame rate, or frame latency. Press Ctrl+Shift+M in
+the app to dump render and visible-item counts.
 
 Capture process working set and GPU memory in the same scenario, including the idle
 window and the 100,000-row view. Windows Performance Recorder/Analyzer GPU activity
