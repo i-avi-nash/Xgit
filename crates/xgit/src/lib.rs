@@ -140,6 +140,11 @@ pub mod repo_service {
     use crate::domain::{
         DomainError, Generation, ObjectId, OperationState, RepositoryIdentity, RequestId,
     };
+    use crate::{
+        git_backend::{GitCommand, GitExecutionError, GitProcessService},
+        status::{parse_porcelain_v2_z, StatusParseError, StatusSnapshot},
+    };
+    use std::{path::PathBuf, time::Duration};
 
     /// Coordinates repository reads without holding a UI or process handle. A new request
     /// advances the generation; late results are rejected rather than overwriting current UI.
@@ -194,6 +199,78 @@ pub mod repo_service {
             self.generation
         }
     }
+
+    /// Reads authoritative working-tree status through the Git CLI. It deliberately
+    /// refuses nonzero, truncated, or malformed output rather than returning "clean".
+    #[derive(Clone, Debug)]
+    pub struct RepositoryStatusService {
+        executable: PathBuf,
+        process: GitProcessService,
+    }
+
+    impl RepositoryStatusService {
+        pub fn new(executable: impl Into<PathBuf>) -> Self {
+            Self {
+                executable: executable.into(),
+                process: GitProcessService,
+            }
+        }
+
+        pub fn read_status(
+            &self,
+            repository: &RepositoryIdentity,
+        ) -> Result<StatusSnapshot, StatusReadError> {
+            let output = self.process.run(
+                GitCommand::new(&self.executable)
+                    .arg("-C")
+                    .arg(repository.worktree())
+                    .arg("status")
+                    .arg("--porcelain=v2")
+                    .arg("-z")
+                    .arg("--branch")
+                    .arg("--untracked-files=all")
+                    .timeout(Duration::from_secs(30)),
+            )?;
+            if !output.status.success() {
+                return Err(StatusReadError::GitFailed {
+                    code: output.status.code(),
+                });
+            }
+            if output.stdout.was_truncated {
+                return Err(StatusReadError::OutputTruncated);
+            }
+            parse_porcelain_v2_z(&output.stdout.bytes).map_err(StatusReadError::Parse)
+        }
+    }
+
+    #[derive(Debug)]
+    pub enum StatusReadError {
+        Process(GitExecutionError),
+        GitFailed { code: Option<i32> },
+        OutputTruncated,
+        Parse(StatusParseError),
+    }
+
+    impl From<GitExecutionError> for StatusReadError {
+        fn from(error: GitExecutionError) -> Self {
+            Self::Process(error)
+        }
+    }
+
+    impl std::fmt::Display for StatusReadError {
+        fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::Process(_) => write!(formatter, "could not read repository status"),
+                Self::GitFailed { .. } => write!(formatter, "Git could not read repository status"),
+                Self::OutputTruncated => {
+                    write!(formatter, "repository status output exceeded its limit")
+                }
+                Self::Parse(_) => write!(formatter, "Git returned malformed repository status"),
+            }
+        }
+    }
+
+    impl std::error::Error for StatusReadError {}
 }
 
 pub mod git_backend {
@@ -387,9 +464,262 @@ pub mod git_backend {
     }
 }
 
+/// Machine-readable parsers for Git commands. Paths stay as raw bytes here so status
+/// output cannot lose a filename before a platform/UI boundary deliberately converts it.
+pub mod status {
+    use crate::domain::ObjectId;
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct RepoPath(Vec<u8>);
+
+    impl RepoPath {
+        pub fn as_bytes(&self) -> &[u8] {
+            &self.0
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub struct ChangeCode {
+        pub index: u8,
+        pub worktree: u8,
+    }
+
+    #[derive(Clone, Debug, Default, Eq, PartialEq)]
+    pub struct BranchStatus {
+        pub oid: Option<ObjectId>,
+        pub head: Option<Vec<u8>>,
+        pub upstream: Option<Vec<u8>>,
+        pub ahead: u64,
+        pub behind: u64,
+    }
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct StatusSnapshot {
+        pub branch: BranchStatus,
+        pub entries: Vec<StatusEntry>,
+    }
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub enum StatusEntry {
+        Changed {
+            path: RepoPath,
+            change: ChangeCode,
+            submodule: Vec<u8>,
+        },
+        RenamedOrCopied {
+            path: RepoPath,
+            original_path: RepoPath,
+            change: ChangeCode,
+            score: RenameScore,
+            submodule: Vec<u8>,
+        },
+        Unmerged {
+            path: RepoPath,
+            change: ChangeCode,
+            submodule: Vec<u8>,
+        },
+        Untracked {
+            path: RepoPath,
+        },
+        Ignored {
+            path: RepoPath,
+        },
+    }
+
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub struct RenameScore {
+        pub kind: u8,
+        pub similarity: u8,
+    }
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub enum StatusParseError {
+        MissingTerminalNul,
+        EmptyRecord,
+        InvalidRecord,
+        InvalidChangeCode,
+        InvalidObjectId,
+        InvalidBranchCount,
+        MissingRenameSource,
+    }
+
+    /// Parses `git status --porcelain=v2 -z --branch` output. A malformed stream is an
+    /// error; callers must never reinterpret it as a clean tree.
+    pub fn parse_porcelain_v2_z(input: &[u8]) -> Result<StatusSnapshot, StatusParseError> {
+        if input.is_empty() {
+            return Ok(StatusSnapshot {
+                branch: BranchStatus::default(),
+                entries: Vec::new(),
+            });
+        }
+        if !input.is_empty() && input.last() != Some(&0) {
+            return Err(StatusParseError::MissingTerminalNul);
+        }
+        let mut snapshot = StatusSnapshot {
+            branch: BranchStatus::default(),
+            entries: Vec::new(),
+        };
+        let records: Vec<&[u8]> = input[..input.len().saturating_sub(1)]
+            .split(|byte| *byte == 0)
+            .collect();
+        let mut index = 0;
+        while index < records.len() {
+            let record = records[index];
+            if record.is_empty() {
+                return Err(StatusParseError::EmptyRecord);
+            }
+            match record[0] {
+                b'#' => parse_header(record, &mut snapshot.branch)?,
+                b'1' => snapshot.entries.push(parse_changed(record)?),
+                b'2' => {
+                    let source = records
+                        .get(index + 1)
+                        .ok_or(StatusParseError::MissingRenameSource)?;
+                    if source.is_empty() {
+                        return Err(StatusParseError::MissingRenameSource);
+                    }
+                    snapshot.entries.push(parse_renamed(record, source)?);
+                    index += 1;
+                }
+                b'u' => snapshot.entries.push(parse_unmerged(record)?),
+                b'?' => snapshot.entries.push(StatusEntry::Untracked {
+                    path: parse_simple_path(record)?,
+                }),
+                b'!' => snapshot.entries.push(StatusEntry::Ignored {
+                    path: parse_simple_path(record)?,
+                }),
+                _ => return Err(StatusParseError::InvalidRecord),
+            }
+            index += 1;
+        }
+        Ok(snapshot)
+    }
+
+    fn parse_header(record: &[u8], branch: &mut BranchStatus) -> Result<(), StatusParseError> {
+        let value = record
+            .strip_prefix(b"# ")
+            .ok_or(StatusParseError::InvalidRecord)?;
+        if let Some(oid) = value.strip_prefix(b"branch.oid ") {
+            branch.oid = match oid {
+                b"(initial)" | b"(unknown)" => None,
+                _ => Some(
+                    ObjectId::new(oid.to_vec()).map_err(|_| StatusParseError::InvalidObjectId)?,
+                ),
+            };
+        } else if let Some(head) = value.strip_prefix(b"branch.head ") {
+            branch.head = Some(head.to_vec());
+        } else if let Some(upstream) = value.strip_prefix(b"branch.upstream ") {
+            branch.upstream = Some(upstream.to_vec());
+        } else if let Some(counts) = value.strip_prefix(b"branch.ab +") {
+            let separator = counts
+                .iter()
+                .position(|byte| *byte == b' ')
+                .ok_or(StatusParseError::InvalidBranchCount)?;
+            let (ahead, behind) = (&counts[..separator], &counts[separator + 1..]);
+            branch.ahead = parse_count(ahead)?;
+            branch.behind = parse_count(
+                behind
+                    .strip_prefix(b"-")
+                    .ok_or(StatusParseError::InvalidBranchCount)?,
+            )?;
+        }
+        Ok(())
+    }
+
+    fn parse_changed(record: &[u8]) -> Result<StatusEntry, StatusParseError> {
+        let fields = fields(record, b"1 ", 8)?;
+        Ok(StatusEntry::Changed {
+            path: RepoPath(fields[7].to_vec()),
+            change: parse_change(fields[0])?,
+            submodule: fields[1].to_vec(),
+        })
+    }
+
+    fn parse_renamed(record: &[u8], source: &[u8]) -> Result<StatusEntry, StatusParseError> {
+        let fields = fields(record, b"2 ", 9)?;
+        let score = fields[7];
+        if score.len() < 2 || !matches!(score[0], b'R' | b'C') {
+            return Err(StatusParseError::InvalidRecord);
+        }
+        let similarity =
+            u8::try_from(parse_count(&score[1..])?).map_err(|_| StatusParseError::InvalidRecord)?;
+        Ok(StatusEntry::RenamedOrCopied {
+            path: RepoPath(fields[8].to_vec()),
+            original_path: RepoPath(source.to_vec()),
+            change: parse_change(fields[0])?,
+            score: RenameScore {
+                kind: score[0],
+                similarity,
+            },
+            submodule: fields[1].to_vec(),
+        })
+    }
+
+    fn parse_unmerged(record: &[u8]) -> Result<StatusEntry, StatusParseError> {
+        let fields = fields(record, b"u ", 10)?;
+        Ok(StatusEntry::Unmerged {
+            path: RepoPath(fields[9].to_vec()),
+            change: parse_change(fields[0])?,
+            submodule: fields[1].to_vec(),
+        })
+    }
+
+    fn parse_simple_path(record: &[u8]) -> Result<RepoPath, StatusParseError> {
+        let path = record.get(2..).ok_or(StatusParseError::InvalidRecord)?;
+        if record.get(1) != Some(&b' ') || path.is_empty() {
+            return Err(StatusParseError::InvalidRecord);
+        }
+        Ok(RepoPath(path.to_vec()))
+    }
+
+    fn fields<'a>(
+        record: &'a [u8],
+        prefix: &[u8],
+        count: usize,
+    ) -> Result<Vec<&'a [u8]>, StatusParseError> {
+        let body = record
+            .strip_prefix(prefix)
+            .ok_or(StatusParseError::InvalidRecord)?;
+        let fields: Vec<&[u8]> = body.splitn(count, |byte| *byte == b' ').collect();
+        if fields.len() != count || fields.iter().any(|field| field.is_empty()) {
+            return Err(StatusParseError::InvalidRecord);
+        }
+        Ok(fields)
+    }
+
+    fn parse_change(value: &[u8]) -> Result<ChangeCode, StatusParseError> {
+        if value.len() != 2 || !is_change_code(value[0]) || !is_change_code(value[1]) {
+            return Err(StatusParseError::InvalidChangeCode);
+        }
+        Ok(ChangeCode {
+            index: value[0],
+            worktree: value[1],
+        })
+    }
+
+    fn is_change_code(value: u8) -> bool {
+        matches!(value, b'.' | b'M' | b'T' | b'A' | b'D' | b'R' | b'C' | b'U')
+    }
+
+    fn parse_count(value: &[u8]) -> Result<u64, StatusParseError> {
+        if value.is_empty() || !value.iter().all(u8::is_ascii_digit) {
+            return Err(StatusParseError::InvalidBranchCount);
+        }
+        std::str::from_utf8(value)
+            .ok()
+            .and_then(|value| value.parse().ok())
+            .ok_or(StatusParseError::InvalidBranchCount)
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{domain::*, git_backend::*, repo_service::RepositoryCoordinator};
+    use super::{
+        domain::*,
+        git_backend::*,
+        repo_service::{RepositoryCoordinator, RepositoryStatusService},
+        status,
+    };
     use std::{path::PathBuf, time::Duration};
 
     fn repository() -> RepositoryIdentity {
@@ -462,5 +792,79 @@ mod tests {
 
         assert_eq!(output.stdout.bytes.len(), 4);
         assert!(output.stdout.was_truncated);
+    }
+
+    #[test]
+    fn status_parser_keeps_index_worktree_and_raw_path_separate() {
+        let input = b"# branch.oid 1234\x00# branch.head main\x00# branch.upstream origin/main\x00# branch.ab +2 -3\x001 M. N... 100644 100644 100644 abc def src/lib.rs\x00? odd name-\xff\x00";
+        let snapshot = status::parse_porcelain_v2_z(input).unwrap();
+
+        assert_eq!(snapshot.branch.ahead, 2);
+        assert_eq!(snapshot.branch.behind, 3);
+        assert_eq!(snapshot.entries.len(), 2);
+        match &snapshot.entries[0] {
+            status::StatusEntry::Changed { path, change, .. } => {
+                assert_eq!(change.index, b'M');
+                assert_eq!(change.worktree, b'.');
+                assert_eq!(path.as_bytes(), b"src/lib.rs");
+            }
+            other => panic!("unexpected status entry: {other:?}"),
+        }
+        match &snapshot.entries[1] {
+            status::StatusEntry::Untracked { path } => {
+                assert_eq!(path.as_bytes(), b"odd name-\xff")
+            }
+            other => panic!("unexpected status entry: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn status_parser_reads_rename_source_from_next_nul_record() {
+        let input = b"2 R. N... 100644 100644 100644 abc def R100 new name\0old name\0";
+        let snapshot = status::parse_porcelain_v2_z(input).unwrap();
+        match &snapshot.entries[0] {
+            status::StatusEntry::RenamedOrCopied {
+                path,
+                original_path,
+                score,
+                ..
+            } => {
+                assert_eq!(path.as_bytes(), b"new name");
+                assert_eq!(original_path.as_bytes(), b"old name");
+                assert_eq!(score.kind, b'R');
+                assert_eq!(score.similarity, 100);
+            }
+            other => panic!("unexpected status entry: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn status_parser_rejects_truncated_or_unknown_data() {
+        assert!(matches!(
+            status::parse_porcelain_v2_z(b"? missing terminator"),
+            Err(status::StatusParseError::MissingTerminalNul)
+        ));
+        assert!(matches!(
+            status::parse_porcelain_v2_z(b"2 R. N... 1 2 3 a b R100 new\0"),
+            Err(status::StatusParseError::MissingRenameSource)
+        ));
+        assert!(matches!(
+            status::parse_porcelain_v2_z(b"x unknown\0"),
+            Err(status::StatusParseError::InvalidRecord)
+        ));
+    }
+
+    #[test]
+    fn status_service_reads_a_real_git_worktree() {
+        let worktree = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .canonicalize()
+            .unwrap();
+        let repository = RepositoryIdentity::new(&worktree, worktree.join(".git")).unwrap();
+        let snapshot = RepositoryStatusService::new("git")
+            .read_status(&repository)
+            .unwrap();
+
+        assert!(snapshot.branch.head.is_some());
     }
 }
