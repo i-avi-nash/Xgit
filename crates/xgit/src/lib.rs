@@ -146,6 +146,49 @@ pub mod repo_service {
     };
     use std::{path::PathBuf, time::Duration};
 
+    /// In-memory navigation model for opened repositories. Persistence is intentionally
+    /// separate from Git discovery so missing/moved paths never become trusted state.
+    #[derive(Clone, Debug, Default)]
+    pub struct RepositoryWorkspace {
+        tabs: Vec<RepositoryIdentity>,
+        active: Option<usize>,
+    }
+
+    impl RepositoryWorkspace {
+        pub fn open(&mut self, repository: RepositoryIdentity) -> usize {
+            if let Some(index) = self.tabs.iter().position(|tab| tab == &repository) {
+                self.active = Some(index);
+                return index;
+            }
+            self.tabs.push(repository);
+            let index = self.tabs.len() - 1;
+            self.active = Some(index);
+            index
+        }
+
+        pub fn close(&mut self, index: usize) -> Option<RepositoryIdentity> {
+            if index >= self.tabs.len() {
+                return None;
+            }
+            let closed = self.tabs.remove(index);
+            self.active = match self.tabs.len() {
+                0 => None,
+                _ if self.active == Some(index) => Some(index.min(self.tabs.len() - 1)),
+                _ => self
+                    .active
+                    .map(|active| if active > index { active - 1 } else { active }),
+            };
+            Some(closed)
+        }
+
+        pub fn tabs(&self) -> &[RepositoryIdentity] {
+            &self.tabs
+        }
+        pub fn active(&self) -> Option<&RepositoryIdentity> {
+            self.active.and_then(|index| self.tabs.get(index))
+        }
+    }
+
     /// Coordinates repository reads without holding a UI or process handle. A new request
     /// advances the generation; late results are rejected rather than overwriting current UI.
     #[derive(Clone, Debug)]
@@ -291,6 +334,16 @@ pub mod repo_service {
             &self,
             candidate: impl Into<PathBuf>,
         ) -> Result<RepositoryIdentity, RepositoryDiscoveryError> {
+            match self.discover(candidate)? {
+                DiscoveredRepository::Worktree(repository) => Ok(repository),
+                DiscoveredRepository::Bare { .. } => Err(RepositoryDiscoveryError::BareRepository),
+            }
+        }
+
+        pub fn discover(
+            &self,
+            candidate: impl Into<PathBuf>,
+        ) -> Result<DiscoveredRepository, RepositoryDiscoveryError> {
             let candidate = candidate.into();
             let output = self.process.run(
                 GitCommand::new(&self.executable)
@@ -298,7 +351,8 @@ pub mod repo_service {
                     .arg(&candidate)
                     .arg("rev-parse")
                     .arg("--path-format=absolute")
-                    .arg("--show-toplevel")
+                    .arg("--is-bare-repository")
+                    .arg("--git-dir")
                     .arg("--git-common-dir")
                     .timeout(Duration::from_secs(10)),
             )?;
@@ -311,14 +365,52 @@ pub mod repo_service {
             let text = std::str::from_utf8(&output.stdout.bytes)
                 .map_err(|_| RepositoryDiscoveryError::NonUtf8GitPath)?;
             let mut lines = text.lines();
-            let root = lines.next().filter(|line| !line.is_empty());
+            let bare = lines.next();
+            let git_dir = lines.next().filter(|line| !line.is_empty());
             let common = lines.next().filter(|line| !line.is_empty());
-            if root.is_none() || common.is_none() || lines.next().is_some() {
+            if bare.is_none() || git_dir.is_none() || common.is_none() || lines.next().is_some() {
                 return Err(RepositoryDiscoveryError::MalformedResponse);
             }
-            RepositoryIdentity::new(root.unwrap(), common.unwrap())
+            if bare == Some("true") {
+                return Ok(DiscoveredRepository::Bare {
+                    git_dir: git_dir.unwrap().into(),
+                    common_git_dir: common.unwrap().into(),
+                });
+            }
+            if bare != Some("false") {
+                return Err(RepositoryDiscoveryError::MalformedResponse);
+            }
+            let root = self.process.run(
+                GitCommand::new(&self.executable)
+                    .arg("-C")
+                    .arg(&candidate)
+                    .arg("rev-parse")
+                    .arg("--path-format=absolute")
+                    .arg("--show-toplevel")
+                    .timeout(Duration::from_secs(10)),
+            )?;
+            if !root.status.success() || root.stdout.was_truncated {
+                return Err(RepositoryDiscoveryError::MalformedResponse);
+            }
+            let root = std::str::from_utf8(&root.stdout.bytes)
+                .map_err(|_| RepositoryDiscoveryError::NonUtf8GitPath)?;
+            let root = root
+                .strip_suffix('\n')
+                .filter(|value| !value.is_empty())
+                .ok_or(RepositoryDiscoveryError::MalformedResponse)?;
+            RepositoryIdentity::new(root, common.unwrap())
+                .map(DiscoveredRepository::Worktree)
                 .map_err(|_| RepositoryDiscoveryError::MalformedResponse)
         }
+    }
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub enum DiscoveredRepository {
+        Worktree(RepositoryIdentity),
+        Bare {
+            git_dir: PathBuf,
+            common_git_dir: PathBuf,
+        },
     }
 
     #[derive(Debug)]
@@ -328,6 +420,7 @@ pub mod repo_service {
         OutputTruncated,
         NonUtf8GitPath,
         MalformedResponse,
+        BareRepository,
     }
 
     impl From<GitExecutionError> for RepositoryDiscoveryError {
@@ -352,6 +445,9 @@ pub mod repo_service {
                 ),
                 Self::MalformedResponse => {
                     write!(formatter, "Git returned malformed repository information")
+                }
+                Self::BareRepository => {
+                    write!(formatter, "the selected repository has no working tree")
                 }
             }
         }
@@ -1016,6 +1112,7 @@ mod tests {
         git_backend::*,
         repo_service::{
             RepositoryCoordinator, RepositoryDiscoveryService, RepositoryStatusService,
+            RepositoryWorkspace,
         },
         settings, status,
     };
@@ -1178,6 +1275,18 @@ mod tests {
             .unwrap();
 
         assert_eq!(discovered.worktree().canonicalize().unwrap(), root);
+    }
+
+    #[test]
+    fn repository_workspace_deduplicates_tabs_and_selects_a_safe_neighbor() {
+        let first = repository();
+        let second = RepositoryIdentity::new("D:/other", "D:/other/.git").unwrap();
+        let mut workspace = RepositoryWorkspace::default();
+        assert_eq!(workspace.open(first.clone()), 0);
+        assert_eq!(workspace.open(second.clone()), 1);
+        assert_eq!(workspace.open(first.clone()), 0);
+        workspace.close(0);
+        assert_eq!(workspace.active(), Some(&second));
     }
 
     #[test]
