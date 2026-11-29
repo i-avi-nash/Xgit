@@ -497,8 +497,6 @@ pub mod git_backend {
             }
 
             let mut child = command.spawn().map_err(GitExecutionError::Spawn)?;
-            write_input(&mut child, &request.stdin)?;
-
             let stdout = child.stdout.take().expect("stdout was piped");
             let stderr = child.stderr.take().expect("stderr was piped");
             let output_limit = request.output_limit;
@@ -507,7 +505,16 @@ pub mod git_backend {
             let stderr_reader =
                 thread::spawn(move || CapturedOutput::read_limited(stderr, output_limit));
 
-            let status = wait_with_timeout(&mut child, request.timeout)?;
+            // Start drains before input so a talkative child cannot block on a full pipe.
+            // An input error must still kill and reap the child before this method returns.
+            let status = match write_input(&mut child, &request.stdin) {
+                Ok(()) => wait_with_timeout(&mut child, request.timeout),
+                Err(error) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    Err(error)
+                }
+            };
             let stdout = stdout_reader
                 .join()
                 .map_err(|_| GitExecutionError::Output(io::Error::other("stdout reader panicked")))?
@@ -516,6 +523,7 @@ pub mod git_backend {
                 .join()
                 .map_err(|_| GitExecutionError::Output(io::Error::other("stderr reader panicked")))?
                 .map_err(GitExecutionError::Output)?;
+            let status = status?;
 
             Ok(GitOutput {
                 status,
@@ -799,6 +807,208 @@ pub mod status {
     }
 }
 
+/// Versioned, local shell preferences. The format is intentionally narrow and does not
+/// accept arbitrary diagnostics, credentials, or repository data.
+pub mod settings {
+    use std::{
+        fs, io,
+        path::{Path, PathBuf},
+        sync::atomic::{AtomicU64, Ordering},
+    };
+
+    static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+    const VERSION: u32 = 1;
+
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub enum Theme {
+        System,
+        Light,
+        Dark,
+    }
+
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub struct WindowBounds {
+        pub x: i32,
+        pub y: i32,
+        pub width: u32,
+        pub height: u32,
+    }
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct AppSettings {
+        pub theme: Theme,
+        pub window: WindowBounds,
+    }
+
+    impl Default for AppSettings {
+        fn default() -> Self {
+            Self {
+                theme: Theme::System,
+                window: WindowBounds {
+                    x: 80,
+                    y: 80,
+                    width: 1280,
+                    height: 800,
+                },
+            }
+        }
+    }
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct LoadedSettings {
+        pub settings: AppSettings,
+        pub recovered_from_invalid_file: bool,
+    }
+
+    #[derive(Clone, Debug)]
+    pub struct SettingsStore {
+        path: PathBuf,
+    }
+
+    impl SettingsStore {
+        pub fn new(path: impl Into<PathBuf>) -> Self {
+            Self { path: path.into() }
+        }
+        pub fn path(&self) -> &Path {
+            &self.path
+        }
+
+        pub fn load(&self) -> Result<LoadedSettings, SettingsError> {
+            match fs::read_to_string(&self.path) {
+                Ok(text) => match decode(&text) {
+                    Ok(settings) => Ok(LoadedSettings {
+                        settings,
+                        recovered_from_invalid_file: false,
+                    }),
+                    Err(()) => Ok(LoadedSettings {
+                        settings: AppSettings::default(),
+                        recovered_from_invalid_file: true,
+                    }),
+                },
+                Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(LoadedSettings {
+                    settings: AppSettings::default(),
+                    recovered_from_invalid_file: false,
+                }),
+                Err(error) => Err(SettingsError::Read(error)),
+            }
+        }
+
+        pub fn save(&self, settings: &AppSettings) -> Result<(), SettingsError> {
+            if let Some(parent) = self.path.parent() {
+                fs::create_dir_all(parent).map_err(SettingsError::Write)?;
+            }
+            let temporary = self.path.with_extension(format!(
+                "tmp-{}-{}",
+                std::process::id(),
+                TEMP_COUNTER.fetch_add(1, Ordering::Relaxed)
+            ));
+            let result = (|| -> Result<(), SettingsError> {
+                let mut file = fs::File::create(&temporary).map_err(SettingsError::Write)?;
+                use std::io::Write;
+                file.write_all(encode(settings).as_bytes())
+                    .map_err(SettingsError::Write)?;
+                file.sync_all().map_err(SettingsError::Write)?;
+                replace_file(&temporary, &self.path).map_err(SettingsError::Write)
+            })();
+            if result.is_err() {
+                let _ = fs::remove_file(&temporary);
+            }
+            result
+        }
+    }
+
+    #[derive(Debug)]
+    pub enum SettingsError {
+        Read(io::Error),
+        Write(io::Error),
+    }
+    impl std::fmt::Display for SettingsError {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            write!(f, "could not access local settings")
+        }
+    }
+    impl std::error::Error for SettingsError {}
+
+    fn encode(settings: &AppSettings) -> String {
+        let theme = match settings.theme {
+            Theme::System => "system",
+            Theme::Light => "light",
+            Theme::Dark => "dark",
+        };
+        format!(
+            "version={VERSION}\ntheme={theme}\nwindow={},{},{},{}\n",
+            settings.window.x, settings.window.y, settings.window.width, settings.window.height
+        )
+    }
+
+    fn decode(text: &str) -> Result<AppSettings, ()> {
+        let mut version = None;
+        let mut theme = None;
+        let mut window = None;
+        for line in text.lines() {
+            let (key, value) = line.split_once('=').ok_or(())?;
+            match key {
+                "version" => version = Some(value.parse::<u32>().map_err(|_| ())?),
+                "theme" => {
+                    theme = Some(match value {
+                        "system" => Theme::System,
+                        "light" => Theme::Light,
+                        "dark" => Theme::Dark,
+                        _ => return Err(()),
+                    })
+                }
+                "window" => {
+                    let values: Vec<&str> = value.split(',').collect();
+                    if values.len() != 4 {
+                        return Err(());
+                    }
+                    window = Some(WindowBounds {
+                        x: values[0].parse().map_err(|_| ())?,
+                        y: values[1].parse().map_err(|_| ())?,
+                        width: values[2].parse().map_err(|_| ())?,
+                        height: values[3].parse().map_err(|_| ())?,
+                    });
+                }
+                _ => return Err(()),
+            }
+        }
+        if version != Some(VERSION) {
+            return Err(());
+        }
+        let settings = AppSettings {
+            theme: theme.ok_or(())?,
+            window: window.ok_or(())?,
+        };
+        if settings.window.width == 0 || settings.window.height == 0 {
+            return Err(());
+        }
+        Ok(settings)
+    }
+
+    #[cfg(not(windows))]
+    fn replace_file(source: &Path, destination: &Path) -> io::Result<()> {
+        fs::rename(source, destination)
+    }
+
+    #[cfg(windows)]
+    fn replace_file(source: &Path, destination: &Path) -> io::Result<()> {
+        use std::os::windows::ffi::OsStrExt;
+        unsafe extern "system" {
+            fn MoveFileExW(existing: *const u16, new: *const u16, flags: u32) -> i32;
+        }
+        let source: Vec<u16> = source.as_os_str().encode_wide().chain(Some(0)).collect();
+        let destination: Vec<u16> = destination
+            .as_os_str()
+            .encode_wide()
+            .chain(Some(0))
+            .collect();
+        if unsafe { MoveFileExW(source.as_ptr(), destination.as_ptr(), 0x1 | 0x8) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -807,7 +1017,7 @@ mod tests {
         repo_service::{
             RepositoryCoordinator, RepositoryDiscoveryService, RepositoryStatusService,
         },
-        status,
+        settings, status,
     };
     use std::{path::PathBuf, time::Duration};
 
@@ -968,5 +1178,27 @@ mod tests {
             .unwrap();
 
         assert_eq!(discovered.worktree().canonicalize().unwrap(), root);
+    }
+
+    #[test]
+    fn settings_round_trip_and_invalid_content_recovers_to_defaults() {
+        let path = std::env::temp_dir().join(format!("xgit-settings-{}", std::process::id()));
+        let store = settings::SettingsStore::new(&path);
+        let expected = settings::AppSettings {
+            theme: settings::Theme::Dark,
+            window: settings::WindowBounds {
+                x: -20,
+                y: 40,
+                width: 1440,
+                height: 900,
+            },
+        };
+        store.save(&expected).unwrap();
+        assert_eq!(store.load().unwrap().settings, expected);
+        std::fs::write(&path, "broken").unwrap();
+        let recovered = store.load().unwrap();
+        assert!(recovered.recovered_from_invalid_file);
+        assert_eq!(recovered.settings, settings::AppSettings::default());
+        std::fs::remove_file(path).unwrap();
     }
 }
