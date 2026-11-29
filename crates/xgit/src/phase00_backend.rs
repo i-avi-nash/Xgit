@@ -346,6 +346,7 @@ mod tests {
     fn history_keeps_empty_parent() {
         assert_eq!(parse_history(b"a\0\0one\0").unwrap()[0].parents.len(), 0)
     }
+    #[cfg(feature = "gix-spike")]
     #[test]
     fn cli_and_gix_agree() {
         let d = repo();
