@@ -367,6 +367,7 @@ mod tests {
             .map(|e| (e.id.clone(), e.parents.clone()))
             .collect::<std::collections::BTreeMap<_, _>>();
         assert_eq!(a, b);
+        drop(cat);
         fs::remove_dir_all(d).unwrap();
     }
     #[test]
