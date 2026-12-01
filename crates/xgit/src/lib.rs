@@ -1111,8 +1111,8 @@ mod tests {
         domain::*,
         git_backend::*,
         repo_service::{
-            RepositoryCoordinator, RepositoryDiscoveryService, RepositoryStatusService,
-            RepositoryWorkspace,
+            DiscoveredRepository, RepositoryCoordinator, RepositoryDiscoveryService,
+            RepositoryStatusService, RepositoryWorkspace,
         },
         settings, status,
     };
@@ -1309,5 +1309,16 @@ mod tests {
         assert!(recovered.recovered_from_invalid_file);
         assert_eq!(recovered.settings, settings::AppSettings::default());
         std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn discovery_classifies_a_bare_repository_without_worktree_assumptions() {
+        let root = std::env::temp_dir().join(format!("xgit-bare-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        let bare = root.join("sample.git");
+        assert!(std::process::Command::new("git").args(["init", "--bare"]).arg(&bare).status().unwrap().success());
+        let discovered = RepositoryDiscoveryService::new("git").discover(&bare).unwrap();
+        assert!(matches!(discovered, DiscoveredRepository::Bare { .. }));
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

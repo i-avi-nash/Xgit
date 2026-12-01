@@ -18,7 +18,7 @@ claim to satisfy the outstanding Stage 00 exit gates.
 |---|---|---|---|
 | [00 Windows feasibility and performance baseline](stages/00-feasibility.md) | In progress; 00.1 complete | 00.1 | [00.1 evidence](evidence/00.1.md) |
 | [01 Application foundation and Windows shell](stages/01-foundation.md) | In progress; independent preparation only | 01.1 in progress | [01.1 evidence](evidence/01.1.md) |
-| [02 Repository discovery and working-tree status](stages/02-repository-status.md) | Planned | None | Not run |
+| [02 Repository discovery and working-tree status](stages/02-repository-status.md) | In progress | 02.1 in progress | [02.1 evidence](evidence/02.1.md) |
 | [03 History graph and read-only diff workbench](stages/03-history-diff.md) | Planned | None | Not run |
 | [04 Staging, commits and safe local operations](stages/04-local-changes.md) | Planned | None | Not run |
 | [05 Authentication and remote synchronization](stages/05-remote-auth.md) | Planned | None | Not run |
@@ -29,9 +29,8 @@ claim to satisfy the outstanding Stage 00 exit gates.
 
 ## Next action
 
-Complete and merge the outstanding Stage 00 evidence only after its Windows follow-up
-checks are recorded. In parallel, finish and validate the GUI-independent 01.1 domain
-contracts; do not start the Windows shell before the Stage 00 gate is resolved.
+Continue Phase 02.1 repository discovery: validate ordinary, linked-worktree and bare
+repository opening on Windows, then add persisted recent repositories and favorites.
 
 ## Open decisions and dependencies
 

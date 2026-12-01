@@ -1,6 +1,6 @@
 # Stage 02: Repository discovery and working-tree status
 
-Status: Planned  
+Status: In progress
 Depends on: Stage 01  
 Owner: project maintainer / implementing contributor  
 Tracking: [current status](../STATUS.md)
@@ -20,7 +20,7 @@ Required exit gates for Stage 01 have evidence. If unavailable, record a blocker
 
 ## Phase 02.1: Repository discovery and workspace navigation
 
-Status: Planned
+Status: In progress
 
 ### Development steps
 
