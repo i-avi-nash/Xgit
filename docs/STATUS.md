@@ -13,7 +13,7 @@ Desktop Git CLI benchmarks and raw samples are retained in phase evidence.
 Phase 00.1 is complete. Phase 00.2 has passed core Windows desktop smoke verification:
 100,000-row rendering, keyboard/pointer navigation, scrolling, history copy, Unicode
 paste/select/copy, and Intel-UHD launch behavior. Verification corrected the IME probe's
-Windows clipboard bindings. Real IME composition, diff-row copy, 150%/200% DPI,
+Windows clipboard bindings. Live IME composition is deferred by user direction; 150%/200% DPI,
 multi-monitor, RDP, and presentation-performance measurements remain open. User direction
 on 2026-11-29 defers Narrator and high-contrast accessibility acceptance.
 
@@ -32,7 +32,7 @@ on 2026-11-29 defers Narrator and high-contrast accessibility acceptance.
 
 ## Next action
 
-Complete the remaining Windows IME, diff-copy, display, RDP, and presentation-performance
+Complete the remaining Windows display, RDP, and presentation-performance
 verification for the GPUI feasibility prototype. Narrator and high-contrast accessibility
 acceptance are deferred by user direction. See
 [phase 00.2 evidence](evidence/00.2.md) and the [Windows runbook](TESTING.md#phase-002-windows-ui-verification-runbook).
