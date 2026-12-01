@@ -1138,6 +1138,57 @@ mod tests {
     }
 
     #[test]
+    fn mutation_queue_serializes_real_linked_worktrees() {
+        let root = std::env::temp_dir().join(format!("xgit-linked-{}", std::process::id()));
+        let linked = root.with_extension("linked");
+        std::fs::create_dir_all(&root).unwrap();
+        for args in [
+            vec!["init", "--quiet"],
+            vec!["config", "user.name", "Xgit test"],
+            vec!["config", "user.email", "test@example.invalid"],
+            vec!["commit", "--allow-empty", "--quiet", "-m", "initial"],
+        ] {
+            assert!(Command::new("git")
+                .arg("-C")
+                .arg(&root)
+                .args(args)
+                .status()
+                .unwrap()
+                .success());
+        }
+        assert!(Command::new("git")
+            .arg("-C")
+            .arg(&root)
+            .args([
+                "worktree",
+                "add",
+                "--quiet",
+                "-b",
+                "linked",
+                linked.to_str().unwrap()
+            ])
+            .status()
+            .unwrap()
+            .success());
+        let discovery = RepositoryDiscoveryService::new("git");
+        let first = discovery.discover_worktree(&root).unwrap();
+        let second = discovery.discover_worktree(&linked).unwrap();
+        assert_eq!(first.common_git_dir(), second.common_git_dir());
+        let mut queue = MutationQueue::default();
+        let permit = queue.try_begin(&first).unwrap();
+        assert_eq!(queue.try_begin(&second), Err(MutationQueueError::Busy));
+        queue.finish(permit);
+        assert!(Command::new("git")
+            .arg("-C")
+            .arg(&root)
+            .args(["worktree", "remove", "--force", linked.to_str().unwrap()])
+            .status()
+            .unwrap()
+            .success());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn object_identity_does_not_assume_sha_one_length() {
         assert!(ObjectId::new(b"aabb".to_vec()).is_ok());
         assert!(ObjectId::new(b"not-an-id".to_vec()).is_err());
