@@ -1,6 +1,6 @@
 # Delivery status
 
-Updated: 2026-11-29
+Updated: 2026-12-01
 
 ## Current state
 
@@ -10,9 +10,12 @@ Rust 1.91.1, MSVC and the Windows SDK were used; local Rust build checks passed.
 Revision 2 smoke, small, medium and stress fixture pairs passed. The merged main commit
 `8e33ac0` has green hosted Windows CI ([run 45978715257](https://github.com/i-avi-nash/Xgit/actions/runs/45978715257)).
 Desktop Git CLI benchmarks and raw samples are retained in phase evidence.
-Phase 00.1 is complete. The Phase 00.2 GPUI feasibility prototype is implemented;
-Windows desktop verification has not been recorded. User direction on 2026-11-29 defers
-Narrator and high-contrast accessibility acceptance.
+Phase 00.1 is complete. Phase 00.2 has passed core Windows desktop smoke verification:
+100,000-row rendering, keyboard/pointer navigation, scrolling, history copy, Unicode
+paste/select/copy, and Intel-UHD launch behavior. Verification corrected the IME probe's
+Windows clipboard bindings. Real IME composition, diff-row copy, 150%/200% DPI,
+multi-monitor, RDP, and presentation-performance measurements remain open. User direction
+on 2026-11-29 defers Narrator and high-contrast accessibility acceptance.
 
 | Stage | Status | Completed phases | Evidence |
 |---|---|---|---|
@@ -29,9 +32,9 @@ Narrator and high-contrast accessibility acceptance.
 
 ## Next action
 
-Complete Windows input, display, graphics, and performance verification for the GPUI
-feasibility prototype. Narrator and high-contrast accessibility acceptance are deferred
-by user direction. See
+Complete the remaining Windows IME, diff-copy, display, RDP, and presentation-performance
+verification for the GPUI feasibility prototype. Narrator and high-contrast accessibility
+acceptance are deferred by user direction. See
 [phase 00.2 evidence](evidence/00.2.md) and the [Windows runbook](TESTING.md#phase-002-windows-ui-verification-runbook).
 
 ## Open decisions and dependencies

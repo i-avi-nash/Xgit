@@ -1,6 +1,6 @@
 # Stage 00: Windows feasibility and performance baseline
 
-Status: In progress; phase 00.1 complete, phase 00.2 prototype implemented and awaiting Windows verification; Narrator/high-contrast checks deferred by user direction (2026-11-29)
+Status: In progress; phase 00.1 complete, phase 00.2 Windows smoke verification partially passed with remaining environment and performance checks; Narrator/high-contrast checks deferred by user direction (2026-11-29)
 Depends on: None  
 Owner: project maintainer / implementing contributor  
 Tracking: [current status](../STATUS.md)
@@ -45,7 +45,7 @@ Do not mark this phase complete based on implementation alone.
 
 ## Phase 00.2: Native UI feasibility
 
-Status: In progress; prototype implementation underway, verification not run
+Status: In progress; core Windows keyboard, pointer, scrolling, history copy, Unicode paste, and Intel-UHD smoke checks passed. Remaining environment and performance checks are recorded in the evidence.
 
 ### Development steps
 
