@@ -70,7 +70,7 @@ Do not mark this phase complete based on implementation alone.
 
 ## Phase 00.3: Git backend spike and decision
 
-Status: Planned
+Status: In progress; read-only CLI/gix spike is rebased to current main and passes local Windows validation. Cancellation, long-path, and startup-performance evidence remain open.
 
 ### Development steps
 

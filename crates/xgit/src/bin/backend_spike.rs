@@ -1,5 +1,5 @@
 use std::{collections::BTreeMap, env, path::PathBuf, process::ExitCode};
-use xgit::{gix_spike, GitCli};
+use xgit::phase00_backend::{gix_spike, GitCli};
 fn main() -> ExitCode {
     match run() {
         Ok(()) => ExitCode::SUCCESS,
