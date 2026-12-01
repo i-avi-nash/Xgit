@@ -388,6 +388,18 @@ mod tests {
     }
 
     #[test]
+    fn malformed_status_and_history_output_are_rejected() {
+        assert!(matches!(
+            parse_status(b"x unexpected\0"),
+            Err(BackendError::Protocol(_))
+        ));
+        assert!(matches!(
+            parse_history(b"only-an-object-id\0"),
+            Err(BackendError::Protocol(_))
+        ));
+    }
+
+    #[test]
     fn persistent_cat_file_can_be_cancelled() {
         let d = repo();
         let cat = GitCli::new("git").persistent_cat_file(&d).unwrap();
@@ -416,6 +428,45 @@ mod tests {
             .unwrap()
             .success());
         assert!(GitCli::new("git").status(&d).unwrap().is_empty());
+        fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn persistent_cat_file_reads_a_large_blob() {
+        let d = repo();
+        let expected = (0..(2 * 1024 * 1024))
+            .map(|index| (index % 251) as u8)
+            .collect::<Vec<_>>();
+        fs::write(d.join("large.bin"), &expected).unwrap();
+        assert!(Command::new("git")
+            .arg("-C")
+            .arg(&d)
+            .args(["add", "large.bin"])
+            .status()
+            .unwrap()
+            .success());
+        assert!(Command::new("git")
+            .arg("-C")
+            .arg(&d)
+            .args(["commit", "--quiet", "-m", "large blob"])
+            .status()
+            .unwrap()
+            .success());
+        let id = String::from_utf8(
+            Command::new("git")
+                .arg("-C")
+                .arg(&d)
+                .args(["rev-parse", "HEAD:large.bin"])
+                .output()
+                .unwrap()
+                .stdout,
+        )
+        .unwrap();
+        let mut cat = GitCli::new("git").persistent_cat_file(&d).unwrap();
+        let object = cat.read_object(id.trim()).unwrap().unwrap();
+        assert_eq!(object.kind, "blob");
+        assert_eq!(object.data, expected);
+        drop(cat);
         fs::remove_dir_all(d).unwrap();
     }
 }

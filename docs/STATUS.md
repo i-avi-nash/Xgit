@@ -19,7 +19,7 @@ Narrator, and high contrast. These are not passed compatibility claims.
 
 | Stage | Status | Completed phases | Evidence |
 |---|---|---|---|
-| [00 Windows feasibility and performance baseline](stages/00-feasibility.md) | In progress; 00.1 and 00.2 complete, 00.3 in progress | 00.1, 00.2 | [00.1 evidence](evidence/00.1.md), [00.2 evidence](evidence/00.2.md), [00.3 evidence](evidence/00.3.md) |
+| [00 Windows feasibility and performance baseline](stages/00-feasibility.md) | Complete with documented Phase 00.2 user-deferred limitations | 00.1, 00.2, 00.3 | [00.1 evidence](evidence/00.1.md), [00.2 evidence](evidence/00.2.md), [00.3 evidence](evidence/00.3.md) |
 | [01 Application foundation and Windows shell](stages/01-foundation.md) | In progress; independent preparation only | 01.1 in progress | [01.1 evidence](evidence/01.1.md) |
 | [02 Repository discovery and working-tree status](stages/02-repository-status.md) | Planned | None | Not run |
 | [03 History graph and read-only diff workbench](stages/03-history-diff.md) | Planned | None | Not run |
@@ -32,8 +32,8 @@ Narrator, and high contrast. These are not passed compatibility claims.
 
 ## Next action
 
-Phase 00.3 is in progress: the rebased read-only Git CLI/gix spike passes local Windows
-validation. Next, add cancellation, long-path, and startup-performance evidence; see
+Stage 00 is complete. Begin Phase 01.1 application foundation integration; retain the
+Phase 00.2 deferred Windows environments as explicit limitations. See
 [phase 00.3 evidence](evidence/00.3.md).
 
 ## Open decisions and dependencies
