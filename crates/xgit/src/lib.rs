@@ -403,12 +403,16 @@ pub mod git_backend {
         io::{self, Read, Write},
         path::PathBuf,
         process::{Child, Command, ExitStatus, Stdio},
+        sync::{
+            atomic::{AtomicBool, Ordering},
+            Arc,
+        },
         thread,
         time::{Duration, Instant},
     };
 
     /// An explicit executable and argument vector. It is never converted into a shell string.
-    #[derive(Clone, Debug, Eq, PartialEq)]
+    #[derive(Clone, Debug)]
     pub struct GitCommand {
         executable: PathBuf,
         arguments: Vec<OsString>,
@@ -416,6 +420,7 @@ pub mod git_backend {
         stdin: Vec<u8>,
         output_limit: usize,
         timeout: Duration,
+        cancellation: Option<CancellationToken>,
     }
 
     impl GitCommand {
@@ -427,6 +432,7 @@ pub mod git_backend {
                 stdin: Vec::new(),
                 output_limit: 4 * 1024 * 1024,
                 timeout: Duration::from_secs(30),
+                cancellation: None,
             }
         }
 
@@ -453,6 +459,23 @@ pub mod git_backend {
         pub fn timeout(mut self, timeout: Duration) -> Self {
             self.timeout = timeout;
             self
+        }
+
+        pub fn cancellation(mut self, token: CancellationToken) -> Self {
+            self.cancellation = Some(token);
+            self
+        }
+    }
+
+    #[derive(Clone, Debug, Default)]
+    pub struct CancellationToken(Arc<AtomicBool>);
+
+    impl CancellationToken {
+        pub fn cancel(&self) {
+            self.0.store(true, Ordering::Release);
+        }
+        pub fn is_cancelled(&self) -> bool {
+            self.0.load(Ordering::Acquire)
         }
     }
 
@@ -500,6 +523,7 @@ pub mod git_backend {
         Output(io::Error),
         Wait(io::Error),
         TimedOut { timeout: Duration },
+        Cancelled,
     }
 
     impl std::fmt::Display for GitExecutionError {
@@ -510,6 +534,7 @@ pub mod git_backend {
                 Self::Output(_) => write!(formatter, "could not read Git output"),
                 Self::Wait(_) => write!(formatter, "could not wait for Git"),
                 Self::TimedOut { .. } => write!(formatter, "Git operation timed out"),
+                Self::Cancelled => write!(formatter, "Git operation cancelled"),
             }
         }
     }
@@ -545,7 +570,9 @@ pub mod git_backend {
             // Start drains before input so a talkative child cannot block on a full pipe.
             // An input error must still kill and reap the child before this method returns.
             let status = match write_input(&mut child, &request.stdin) {
-                Ok(()) => wait_with_timeout(&mut child, request.timeout),
+                Ok(()) => {
+                    wait_with_timeout(&mut child, request.timeout, request.cancellation.as_ref())
+                }
                 Err(error) => {
                     let _ = child.kill();
                     let _ = child.wait();
@@ -580,11 +607,17 @@ pub mod git_backend {
     fn wait_with_timeout(
         child: &mut Child,
         timeout: Duration,
+        cancellation: Option<&CancellationToken>,
     ) -> Result<ExitStatus, GitExecutionError> {
         let started = Instant::now();
         loop {
             match child.try_wait().map_err(GitExecutionError::Wait)? {
                 Some(status) => return Ok(status),
+                None if cancellation.is_some_and(CancellationToken::is_cancelled) => {
+                    child.kill().map_err(GitExecutionError::Wait)?;
+                    let _ = child.wait().map_err(GitExecutionError::Wait)?;
+                    return Err(GitExecutionError::Cancelled);
+                }
                 None if started.elapsed() >= timeout => {
                     child.kill().map_err(GitExecutionError::Wait)?;
                     let _ = child.wait().map_err(GitExecutionError::Wait)?;
@@ -1144,6 +1177,21 @@ mod tests {
 
         assert_eq!(output.stdout.bytes.len(), 4);
         assert!(output.stdout.was_truncated);
+    }
+
+    #[test]
+    fn process_service_reaps_a_cancelled_child() {
+        let token = CancellationToken::default();
+        token.cancel();
+        assert!(matches!(
+            GitProcessService.run(
+                GitCommand::new("git")
+                    .arg("--version")
+                    .cancellation(token)
+                    .timeout(Duration::from_secs(5)),
+            ),
+            Err(GitExecutionError::Cancelled)
+        ));
     }
 
     #[test]
