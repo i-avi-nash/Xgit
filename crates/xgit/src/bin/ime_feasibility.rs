@@ -14,6 +14,23 @@ use gpui::{
 };
 use unicode_segmentation::*;
 
+#[cfg(target_os = "macos")]
+const SELECT_ALL_BINDING: &str = "cmd-a";
+#[cfg(not(target_os = "macos"))]
+const SELECT_ALL_BINDING: &str = "ctrl-a";
+#[cfg(target_os = "macos")]
+const PASTE_BINDING: &str = "cmd-v";
+#[cfg(not(target_os = "macos"))]
+const PASTE_BINDING: &str = "ctrl-v";
+#[cfg(target_os = "macos")]
+const COPY_BINDING: &str = "cmd-c";
+#[cfg(not(target_os = "macos"))]
+const COPY_BINDING: &str = "ctrl-c";
+#[cfg(target_os = "macos")]
+const CUT_BINDING: &str = "cmd-x";
+#[cfg(not(target_os = "macos"))]
+const CUT_BINDING: &str = "ctrl-x";
+
 fn utf16_offset_in(text: &str, units: usize) -> usize {
     let mut consumed = 0;
     for (byte, ch) in text.char_indices() {
@@ -703,10 +720,10 @@ fn main() {
             KeyBinding::new("right", Right, None),
             KeyBinding::new("shift-left", SelectLeft, None),
             KeyBinding::new("shift-right", SelectRight, None),
-            KeyBinding::new("cmd-a", SelectAll, None),
-            KeyBinding::new("cmd-v", Paste, None),
-            KeyBinding::new("cmd-c", Copy, None),
-            KeyBinding::new("cmd-x", Cut, None),
+            KeyBinding::new(SELECT_ALL_BINDING, SelectAll, None),
+            KeyBinding::new(PASTE_BINDING, Paste, None),
+            KeyBinding::new(COPY_BINDING, Copy, None),
+            KeyBinding::new(CUT_BINDING, Cut, None),
             KeyBinding::new("home", Home, None),
             KeyBinding::new("end", End, None),
             KeyBinding::new("ctrl-cmd-space", ShowCharacterPalette, None),
