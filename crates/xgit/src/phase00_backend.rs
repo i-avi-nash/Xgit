@@ -256,6 +256,13 @@ impl PersistentCatFile {
             data,
         }))
     }
+
+    /// Terminates the persistent helper without issuing another Git request.
+    pub fn cancel(mut self) -> Result<()> {
+        self.child.kill()?;
+        self.child.wait()?;
+        Ok(())
+    }
 }
 impl Drop for PersistentCatFile {
     fn drop(&mut self) {
@@ -377,6 +384,38 @@ mod tests {
             GitCli::new("xgit-no-git").status(&d),
             Err(BackendError::Io(_))
         ));
+        fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn persistent_cat_file_can_be_cancelled() {
+        let d = repo();
+        let cat = GitCli::new("git").persistent_cat_file(&d).unwrap();
+        cat.cancel().unwrap();
+        fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn status_supports_a_long_repository_path() {
+        let mut d = std::env::temp_dir().join(format!("xgit-long-path-{}", std::process::id()));
+        for component in [
+            "abcdefghijklmnopqrstuvwx",
+            "abcdefghijklmnopqrstuvwx",
+            "abcdefghijklmnopqrstuvwx",
+            "abcdefghijklmnopqrstuvwx",
+            "abcdefghijklmnopqrstuvwx",
+        ] {
+            d.push(component);
+        }
+        fs::create_dir_all(&d).unwrap();
+        assert!(Command::new("git")
+            .arg("init")
+            .arg("--quiet")
+            .arg(&d)
+            .status()
+            .unwrap()
+            .success());
+        assert!(GitCli::new("git").status(&d).unwrap().is_empty());
         fs::remove_dir_all(d).unwrap();
     }
 }
