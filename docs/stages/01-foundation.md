@@ -1,6 +1,6 @@
 # Stage 01: Application foundation and Windows shell
 
-Status: In progress; independent preparation only
+Status: In progress; Phase 01.1 complete, Phase 01.2 next
 Depends on: Stage 00  
 Owner: project maintainer / implementing contributor  
 Tracking: [current status](../STATUS.md)
@@ -20,7 +20,7 @@ Required exit gates for Stage 00 have evidence. If unavailable, record a blocker
 
 ## Phase 01.1: Workspace and domain contracts
 
-Status: In progress; independent preparation only
+Status: Complete
 
 ### Development steps
 
