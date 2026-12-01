@@ -1,6 +1,6 @@
 # Stage 00: Windows feasibility and performance baseline
 
-Status: In progress; phase 00.1 complete
+Status: In progress; phases 00.1 and 00.2 complete, phase 00.3 planned. Phase 00.2 retains documented user-deferred environment and performance limitations.
 Depends on: None  
 Owner: project maintainer / implementing contributor  
 Tracking: [current status](../STATUS.md)
@@ -45,23 +45,23 @@ Do not mark this phase complete based on implementation alone.
 
 ## Phase 00.2: Native UI feasibility
 
-Status: Planned
+Status: Complete with documented user-deferred environment and performance limitations. Core Windows keyboard, pointer, scrolling, history/diff copy, Unicode paste, and Intel-UHD smoke checks passed.
 
 ### Development steps
 
-Prototype GPUI history rows, graph edges and side-by-side text with viewport virtualization. Exercise 100,000 synthetic rows without allocating one widget per row. Pin the candidate dependency revision; compare Iced only if acceptance criteria fail.
+Prototype GPUI history rows, graph edges and side-by-side text with viewport virtualization. Exercise 100,000 synthetic rows without allocating one widget per row. Pin the candidate dependency revision; compare another framework only if the remaining, non-deferred acceptance criteria fail.
 
 ### Testing steps
 
-Test keyboard traversal, selection/copy, Unicode/IME, Narrator, high contrast, 100/150/200% DPI, monitor changes, Intel integrated graphics and Remote Desktop. Measure visible frames and idle redraws.
+Test keyboard traversal, selection/copy, Unicode/IME, 100/150/200% DPI, monitor changes, Intel integrated graphics and Remote Desktop. Measure visible frames and idle redraws. Narrator/high contrast are deferred by user direction (2026-11-29); live IME composition, 150%/200% DPI, monitor change, RDP, and performance captures are deferred by user direction (2026-12-01). Document each as a limitation, not a pass.
 
 ### Verification steps
 
-Capture recordings and p50/p95 timings, working-set and GPU-memory observations. Record all accessibility and graphics limitations.
+Capture recordings and p50/p95 timings, working-set and GPU-memory observations. Record graphics limitations and the deferred accessibility limitation.
 
 ### Completion criteria
 
-Choose GPUI only if essential input/accessibility/display behavior passes; otherwise document and test the replacement. No silent accessibility waiver.
+Assess GPUI for the available input, display, graphics and performance criteria. Narrator/high contrast are explicitly deferred by user direction (2026-11-29); live IME composition, 150%/200% DPI, monitor change, RDP, and performance captures are deferred by user direction (2026-12-01). Retain every limitation in evidence and do not imply that deferred checks passed.
 
 ### Required evidence
 
@@ -99,7 +99,7 @@ Windows feasibility results and chosen UI/backend decisions are documented. This
 
 - [ ] Every required phase has linked evidence and no unresolved blocking failure.
 - [ ] Correctness and affected regression tests pass on the recorded commit.
-- [ ] Required Windows verification is complete; absent access remains a blocker.
+- [ ] Required Windows verification is complete; absent access remains a blocker. User-deferred Narrator/high-contrast checks are excluded from this phase gate.
 - [ ] Performance impact and recovery behavior are recorded where relevant.
 - [ ] [STATUS.md](../STATUS.md) reflects actual results and next work.
 

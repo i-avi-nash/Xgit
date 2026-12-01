@@ -4,3 +4,25 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
+
+[features]
+ui-feasibility = ["dep:gpui", "dep:unicode-segmentation"]
+
+[dependencies]
+unicode-segmentation = { version = "=1.12.0", optional = true }
+
+[target.'cfg(windows)'.dependencies]
+gpui = { version = "=0.2.2", default-features = false, features = ["windows-manifest"], optional = true }
+
+[target.'cfg(not(windows))'.dependencies]
+gpui = { version = "=0.2.2", default-features = false, features = ["x11"], optional = true }
+
+[[bin]]
+name = "xgit-ui-feasibility"
+path = "src/bin/ui_feasibility.rs"
+required-features = ["ui-feasibility"]
+
+[[bin]]
+name = "xgit-ime-feasibility"
+path = "src/bin/ime_feasibility.rs"
+required-features = ["ui-feasibility"]

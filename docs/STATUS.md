@@ -1,22 +1,25 @@
 # Delivery status
 
-Updated: 2026-11-29
+Updated: 2026-12-01
 
 ## Current state
 
-Phase 00.1 implementation is present on `codex/stage-00-build-baseline`: minimal Rust
-workspace, Windows CI, deterministic fixtures and Git CLI measurement harness.
-Rust 1.91.1, MSVC and the Windows SDK are installed; all local Rust build checks pass.
-Revision 2 smoke, small, medium and stress fixture pairs passed. Hosted Windows CI passed.
+Phase 00.1 is merged to `main` at `8e33ac0`: minimal Rust workspace, Windows CI,
+deterministic fixtures and Git CLI measurement harness.
+Rust 1.91.1, MSVC and the Windows SDK were used; local Rust build checks passed.
+Revision 2 smoke, small, medium and stress fixture pairs passed. The merged main commit
+`8e33ac0` has green hosted Windows CI ([run 45978715257](https://github.com/i-avi-nash/Xgit/actions/runs/45978715257)).
 Desktop Git CLI benchmarks and raw samples are retained in phase evidence.
-Phase 00.1 is complete. Phase 00.2 and 00.3 validation are in separate draft pull
-requests and still have Windows-only follow-up checks; they are not merged into this
-branch. Phase 01.1 has begun as independent, GUI-free foundation work and does not
-claim to satisfy the outstanding Stage 00 exit gates.
+Phase 00.1 is complete. Phase 00.2 has passed core Windows desktop smoke verification:
+100,000-row rendering, keyboard/pointer navigation, scrolling, history copy, Unicode
+paste/select/copy, and Intel-UHD launch behavior. Verification corrected the IME probe's
+Windows clipboard bindings. Phase 00.2 is accepted with user-deferred limitations: live
+IME composition, 150%/200% DPI, multi-monitor, RDP, presentation-performance captures,
+Narrator, and high contrast. These are not passed compatibility claims.
 
 | Stage | Status | Completed phases | Evidence |
 |---|---|---|---|
-| [00 Windows feasibility and performance baseline](stages/00-feasibility.md) | In progress; 00.1 complete | 00.1 | [00.1 evidence](evidence/00.1.md) |
+| [00 Windows feasibility and performance baseline](stages/00-feasibility.md) | In progress; 00.1 and 00.2 complete, 00.3 planned | 00.1, 00.2 | [00.1 evidence](evidence/00.1.md), [00.2 evidence](evidence/00.2.md) |
 | [01 Application foundation and Windows shell](stages/01-foundation.md) | In progress; independent preparation only | 01.1 in progress | [01.1 evidence](evidence/01.1.md) |
 | [02 Repository discovery and working-tree status](stages/02-repository-status.md) | Planned | None | Not run |
 | [03 History graph and read-only diff workbench](stages/03-history-diff.md) | Planned | None | Not run |
@@ -29,15 +32,16 @@ claim to satisfy the outstanding Stage 00 exit gates.
 
 ## Next action
 
-Complete and merge the outstanding Stage 00 evidence only after its Windows follow-up
-checks are recorded. In parallel, finish and validate the GUI-independent 01.1 domain
-contracts; do not start the Windows shell before the Stage 00 gate is resolved.
+Begin Phase 00.3, the Git backend spike and decision. Phase 00.2's deferred Windows
+environments remain documented limitations; see
+[phase 00.2 evidence](evidence/00.2.md).
 
 ## Open decisions and dependencies
 
-- GPUI is a candidate, not yet verified for Xgit.
+- GPUI is the accepted Phase 00.2 feasibility candidate, with explicitly deferred Windows-environment limitations.
+- The pinned GPUI 0.2.2 candidate source has no reviewed AccessKit/UIA integration, which is a deferred limitation under the 2026-11-29 user direction. This does not reject GPUI for the remaining feasibility checks. See [00.2 evidence](evidence/00.2.md#accessibility-limitation-and-deferral).
 - Rust baseline pinned to 1.91.1; local fixture tests used Git 2.47.1.windows.2. Minimum supported Git and UI dependency versions remain undecided.
-- Windows desktop access is required for graphics/input/accessibility/performance verification; Linux-only results are insufficient.
+- Phase 00.2 did not verify 150%/200% DPI, multi-monitor, RDP, real IME composition, Narrator/high contrast, or presented-frame/GPU-memory behavior; these are user-deferred limitations, not supported-environment claims.
 - Product license, signing provider and release credentials are not selected.
 - Initial platform: Windows 11 x64. ARM64, WSL backend and network shares require separate evidence.
 - No product name/trademark availability research is claimed by adopting the user-provided repository name.

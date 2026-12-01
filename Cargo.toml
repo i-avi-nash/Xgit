@@ -2,6 +2,11 @@
 members = ["crates/xgit"]
 resolver = "2"
 
+# GPUI 0.2.2 pulls xattr 0.2.3 on Unix. That release refers to the
+# removed Linux libc::ENOATTR alias; Linux uses ENODATA for the same error.
+[patch.crates-io]
+xattr = { path = "crates/xgit/vendor/xattr" }
+
 [workspace.package]
 version = "0.1.0"
 edition = "2021"

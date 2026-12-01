@@ -1,0 +1,6 @@
+xattr 0.2.3 from crates.io (https://crates.io/crates/xattr/0.2.3).
+Copyright xattr contributors; dual MIT / Apache-2.0 (see included licenses).
+One line in src/sys/mod.rs changes libc::ENOATTR to libc::ENODATA for
+Linux compatibility with current libc. GPUI 0.2.2 transitively selects this
+legacy package through zed-async-tar. Keep this patch local to the feasibility
+prototype; reevaluate before any production dependency decision.
