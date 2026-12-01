@@ -1,6 +1,6 @@
 # Stage 00: Windows feasibility and performance baseline
 
-Status: In progress; phase 00.1 complete, phase 00.2 Windows smoke verification partially passed with remaining environment and performance checks; Narrator/high-contrast checks deferred by user direction (2026-11-29)
+Status: In progress; phases 00.1 and 00.2 complete, phase 00.3 planned. Phase 00.2 retains documented user-deferred environment and performance limitations.
 Depends on: None  
 Owner: project maintainer / implementing contributor  
 Tracking: [current status](../STATUS.md)
@@ -45,7 +45,7 @@ Do not mark this phase complete based on implementation alone.
 
 ## Phase 00.2: Native UI feasibility
 
-Status: In progress; core Windows keyboard, pointer, scrolling, history copy, Unicode paste, and Intel-UHD smoke checks passed. Remaining environment and performance checks are recorded in the evidence.
+Status: Complete with documented user-deferred environment and performance limitations. Core Windows keyboard, pointer, scrolling, history/diff copy, Unicode paste, and Intel-UHD smoke checks passed.
 
 ### Development steps
 
@@ -53,7 +53,7 @@ Prototype GPUI history rows, graph edges and side-by-side text with viewport vir
 
 ### Testing steps
 
-Test keyboard traversal, selection/copy, Unicode/IME, 100/150/200% DPI, monitor changes, Intel integrated graphics and Remote Desktop. Measure visible frames and idle redraws. Defer Narrator and high-contrast checks by user direction (2026-11-29); document known limitations. These deferred checks do not block phase completion.
+Test keyboard traversal, selection/copy, Unicode/IME, 100/150/200% DPI, monitor changes, Intel integrated graphics and Remote Desktop. Measure visible frames and idle redraws. Narrator/high contrast are deferred by user direction (2026-11-29); live IME composition, 150%/200% DPI, monitor change, RDP, and performance captures are deferred by user direction (2026-12-01). Document each as a limitation, not a pass.
 
 ### Verification steps
 
@@ -61,7 +61,7 @@ Capture recordings and p50/p95 timings, working-set and GPU-memory observations.
 
 ### Completion criteria
 
-Assess GPUI for the remaining input, display, graphics and performance criteria. Narrator and high-contrast checks are explicitly deferred by user direction (2026-11-29); retain the limitation in evidence and do not imply those checks passed. Deferred checks do not block phase completion.
+Assess GPUI for the available input, display, graphics and performance criteria. Narrator/high contrast are explicitly deferred by user direction (2026-11-29); live IME composition, 150%/200% DPI, monitor change, RDP, and performance captures are deferred by user direction (2026-12-01). Retain every limitation in evidence and do not imply that deferred checks passed.
 
 ### Required evidence
 
