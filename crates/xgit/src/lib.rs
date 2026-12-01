@@ -1090,7 +1090,7 @@ mod tests {
         },
         settings, status,
     };
-    use std::{path::PathBuf, time::Duration};
+    use std::{path::PathBuf, process::Command, time::Duration};
 
     fn repository() -> RepositoryIdentity {
         RepositoryIdentity::new(
@@ -1192,6 +1192,46 @@ mod tests {
             ),
             Err(GitExecutionError::Cancelled)
         ));
+    }
+
+    #[test]
+    fn process_service_preserves_unicode_space_working_directory_arguments() {
+        let directory =
+            std::env::temp_dir().join(format!("xgit process space 日本語 {}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        assert!(Command::new("git")
+            .arg("init")
+            .arg("--quiet")
+            .arg(&directory)
+            .status()
+            .unwrap()
+            .success());
+        let output = GitProcessService
+            .run(
+                GitCommand::new("git")
+                    .arg("-C")
+                    .arg(&directory)
+                    .arg("rev-parse")
+                    .arg("--is-inside-work-tree"),
+            )
+            .unwrap();
+        assert!(output.status.success());
+        assert_eq!(output.stdout.bytes, b"true\n");
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn process_service_retains_bounded_child_failure_diagnostics() {
+        let output = GitProcessService
+            .run(
+                GitCommand::new("git")
+                    .arg("xgit-invalid-command")
+                    .output_limit(32),
+            )
+            .unwrap();
+        assert!(!output.status.success());
+        assert!(!output.stderr.bytes.is_empty());
+        assert!(output.stderr.was_truncated);
     }
 
     #[test]
