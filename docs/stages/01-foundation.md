@@ -50,7 +50,7 @@ Do not mark this phase complete based on implementation alone.
 
 ## Phase 01.2: Git process service and coordinator
 
-Status: Planned
+Status: In progress; process runner exists and common-Git-directory mutation serialization is implemented. Cancellation-aware process scheduling and remaining fault coverage are next.
 
 ### Development steps
 

@@ -147,7 +147,7 @@ pub mod repo_service {
         git_backend::{GitCommand, GitExecutionError, GitProcessService},
         status::{parse_porcelain_v2_z, StatusParseError, StatusSnapshot},
     };
-    use std::{path::PathBuf, time::Duration};
+    use std::{collections::BTreeSet, path::PathBuf, time::Duration};
 
     /// Coordinates repository reads without holding a UI or process handle. A new request
     /// advances the generation; late results are rejected rather than overwriting current UI.
@@ -200,6 +200,40 @@ pub mod repo_service {
 
         pub fn generation(&self) -> Generation {
             self.generation
+        }
+    }
+
+    /// Serializes application-initiated mutations only for worktrees sharing the same
+    /// Git common directory. It deliberately does not replace Git's own lock files.
+    #[derive(Debug, Default)]
+    pub struct MutationQueue {
+        active_common_dirs: BTreeSet<PathBuf>,
+    }
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct MutationPermit {
+        common_git_dir: PathBuf,
+    }
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub enum MutationQueueError {
+        Busy,
+    }
+
+    impl MutationQueue {
+        pub fn try_begin(
+            &mut self,
+            repository: &RepositoryIdentity,
+        ) -> Result<MutationPermit, MutationQueueError> {
+            let common_git_dir = repository.common_git_dir().to_path_buf();
+            if !self.active_common_dirs.insert(common_git_dir.clone()) {
+                return Err(MutationQueueError::Busy);
+            }
+            Ok(MutationPermit { common_git_dir })
+        }
+
+        pub fn finish(&mut self, permit: MutationPermit) {
+            self.active_common_dirs.remove(&permit.common_git_dir);
         }
     }
 
@@ -1018,7 +1052,8 @@ mod tests {
         domain::*,
         git_backend::*,
         repo_service::{
-            RepositoryCoordinator, RepositoryDiscoveryService, RepositoryStatusService,
+            MutationQueue, MutationQueueError, RepositoryCoordinator, RepositoryDiscoveryService,
+            RepositoryStatusService,
         },
         settings, status,
     };
@@ -1052,6 +1087,21 @@ mod tests {
         ));
         coordinator.accept_read(&current).unwrap();
         assert!(matches!(coordinator.state(), OperationState::Idle));
+    }
+
+    #[test]
+    fn mutation_queue_serializes_shared_git_directories_only() {
+        let shared = PathBuf::from(r"C:\work\.git");
+        let first = RepositoryIdentity::new(r"C:\work", &shared).unwrap();
+        let linked = RepositoryIdentity::new(r"C:\linked", &shared).unwrap();
+        let unrelated = RepositoryIdentity::new(r"C:\other", r"C:\other\.git").unwrap();
+        let mut queue = MutationQueue::default();
+        let permit = queue.try_begin(&first).unwrap();
+        assert_eq!(queue.try_begin(&linked), Err(MutationQueueError::Busy));
+        let unrelated_permit = queue.try_begin(&unrelated).unwrap();
+        queue.finish(unrelated_permit);
+        queue.finish(permit);
+        assert!(queue.try_begin(&linked).is_ok());
     }
 
     #[test]
