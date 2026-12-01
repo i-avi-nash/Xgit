@@ -3,6 +3,9 @@
 //! These types deliberately have no GUI, process, or network dependency. They are the
 //! boundary between the future shell and repository services.
 
+/// Phase 00.3 read-only Git CLI and gix comparison spike.
+pub mod phase00_backend;
+
 pub mod domain {
     use std::{
         fmt,

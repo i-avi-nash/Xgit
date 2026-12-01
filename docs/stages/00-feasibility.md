@@ -1,6 +1,6 @@
 # Stage 00: Windows feasibility and performance baseline
 
-Status: In progress; phases 00.1 and 00.2 complete, phase 00.3 planned. Phase 00.2 retains documented user-deferred environment and performance limitations.
+Status: Complete; phases 00.1, 00.2, and 00.3 accepted. Phase 00.2 retains documented user-deferred environment and performance limitations.
 Depends on: None  
 Owner: project maintainer / implementing contributor  
 Tracking: [current status](../STATUS.md)
@@ -70,7 +70,7 @@ Do not mark this phase complete based on implementation alone.
 
 ## Phase 00.3: Git backend spike and decision
 
-Status: Planned
+Status: Complete; Git CLI baseline selected after local Windows validation of CLI/gix parity, cancellation, long path, malformed protocol, large blob, and separate startup/repository-work measurements.
 
 ### Development steps
 

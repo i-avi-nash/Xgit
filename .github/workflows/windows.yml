@@ -37,6 +37,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --workspace --locked
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo clippy --workspace --all-targets --features gix-spike --locked -- -D warnings
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --workspace --features gix-spike --locked
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo build --release --locked
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo clippy --workspace --all-targets --features ui-feasibility --locked -- -D warnings
@@ -56,6 +60,8 @@ jobs:
           Start-Transcript -Path artifacts/fixtures.log
           ./scripts/Test-Fixtures.ps1 -Destination artifacts/fixture-pair -Size $env:FIXTURE_SIZE
           ./scripts/Measure-Baseline.ps1 -Fixture artifacts/fixture-pair/a -Output artifacts/benchmark
+          cargo run --release --locked --features gix-spike --bin xgit-backend-spike -- artifacts/fixture-pair/a/repo *> artifacts/backend-spike.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Stop-Transcript
       - name: Retain revision-labelled evidence
         if: always()
@@ -65,6 +71,7 @@ jobs:
           path: |
             artifacts/build.log
             artifacts/fixtures.log
+            artifacts/backend-spike.log
             artifacts/fixture-pair/*/manifest.json
             artifacts/benchmark/
             target/x86_64-pc-windows-msvc/release/xgit-ui-feasibility.exe
