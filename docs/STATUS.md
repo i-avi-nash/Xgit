@@ -20,7 +20,7 @@ Narrator, and high contrast. These are not passed compatibility claims.
 | Stage | Status | Completed phases | Evidence |
 |---|---|---|---|
 | [00 Windows feasibility and performance baseline](stages/00-feasibility.md) | Complete with documented Phase 00.2 user-deferred limitations | 00.1, 00.2, 00.3 | [00.1 evidence](evidence/00.1.md), [00.2 evidence](evidence/00.2.md), [00.3 evidence](evidence/00.3.md) |
-| [01 Application foundation and Windows shell](stages/01-foundation.md) | In progress; independent preparation only | 01.1 in progress | [01.1 evidence](evidence/01.1.md) |
+| [01 Application foundation and Windows shell](stages/01-foundation.md) | In progress; 01.1 complete, 01.2 next | 01.1 | [01.1 evidence](evidence/01.1.md) |
 | [02 Repository discovery and working-tree status](stages/02-repository-status.md) | Planned | None | Not run |
 | [03 History graph and read-only diff workbench](stages/03-history-diff.md) | Planned | None | Not run |
 | [04 Staging, commits and safe local operations](stages/04-local-changes.md) | Planned | None | Not run |
@@ -32,9 +32,9 @@ Narrator, and high contrast. These are not passed compatibility claims.
 
 ## Next action
 
-Stage 00 is complete. Begin Phase 01.1 application foundation integration; retain the
-Phase 00.2 deferred Windows environments as explicit limitations. See
-[phase 00.3 evidence](evidence/00.3.md).
+Phase 01.1 is complete. Begin Phase 01.2 Git process-service and coordinator hardening;
+retain the Phase 00.2 deferred Windows environments as explicit limitations. See
+[Phase 01 plan](stages/01-foundation.md).
 
 ## Open decisions and dependencies
 

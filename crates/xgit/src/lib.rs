@@ -147,7 +147,7 @@ pub mod repo_service {
         git_backend::{GitCommand, GitExecutionError, GitProcessService},
         status::{parse_porcelain_v2_z, StatusParseError, StatusSnapshot},
     };
-    use std::{path::PathBuf, time::Duration};
+    use std::{collections::BTreeSet, path::PathBuf, time::Duration};
 
     /// Coordinates repository reads without holding a UI or process handle. A new request
     /// advances the generation; late results are rejected rather than overwriting current UI.
@@ -200,6 +200,40 @@ pub mod repo_service {
 
         pub fn generation(&self) -> Generation {
             self.generation
+        }
+    }
+
+    /// Serializes application-initiated mutations only for worktrees sharing the same
+    /// Git common directory. It deliberately does not replace Git's own lock files.
+    #[derive(Debug, Default)]
+    pub struct MutationQueue {
+        active_common_dirs: BTreeSet<PathBuf>,
+    }
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct MutationPermit {
+        common_git_dir: PathBuf,
+    }
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub enum MutationQueueError {
+        Busy,
+    }
+
+    impl MutationQueue {
+        pub fn try_begin(
+            &mut self,
+            repository: &RepositoryIdentity,
+        ) -> Result<MutationPermit, MutationQueueError> {
+            let common_git_dir = repository.common_git_dir().to_path_buf();
+            if !self.active_common_dirs.insert(common_git_dir.clone()) {
+                return Err(MutationQueueError::Busy);
+            }
+            Ok(MutationPermit { common_git_dir })
+        }
+
+        pub fn finish(&mut self, permit: MutationPermit) {
+            self.active_common_dirs.remove(&permit.common_git_dir);
         }
     }
 
@@ -369,12 +403,16 @@ pub mod git_backend {
         io::{self, Read, Write},
         path::PathBuf,
         process::{Child, Command, ExitStatus, Stdio},
+        sync::{
+            atomic::{AtomicBool, Ordering},
+            Arc,
+        },
         thread,
         time::{Duration, Instant},
     };
 
     /// An explicit executable and argument vector. It is never converted into a shell string.
-    #[derive(Clone, Debug, Eq, PartialEq)]
+    #[derive(Clone, Debug)]
     pub struct GitCommand {
         executable: PathBuf,
         arguments: Vec<OsString>,
@@ -382,6 +420,7 @@ pub mod git_backend {
         stdin: Vec<u8>,
         output_limit: usize,
         timeout: Duration,
+        cancellation: Option<CancellationToken>,
     }
 
     impl GitCommand {
@@ -393,6 +432,7 @@ pub mod git_backend {
                 stdin: Vec::new(),
                 output_limit: 4 * 1024 * 1024,
                 timeout: Duration::from_secs(30),
+                cancellation: None,
             }
         }
 
@@ -419,6 +459,23 @@ pub mod git_backend {
         pub fn timeout(mut self, timeout: Duration) -> Self {
             self.timeout = timeout;
             self
+        }
+
+        pub fn cancellation(mut self, token: CancellationToken) -> Self {
+            self.cancellation = Some(token);
+            self
+        }
+    }
+
+    #[derive(Clone, Debug, Default)]
+    pub struct CancellationToken(Arc<AtomicBool>);
+
+    impl CancellationToken {
+        pub fn cancel(&self) {
+            self.0.store(true, Ordering::Release);
+        }
+        pub fn is_cancelled(&self) -> bool {
+            self.0.load(Ordering::Acquire)
         }
     }
 
@@ -466,6 +523,7 @@ pub mod git_backend {
         Output(io::Error),
         Wait(io::Error),
         TimedOut { timeout: Duration },
+        Cancelled,
     }
 
     impl std::fmt::Display for GitExecutionError {
@@ -476,6 +534,7 @@ pub mod git_backend {
                 Self::Output(_) => write!(formatter, "could not read Git output"),
                 Self::Wait(_) => write!(formatter, "could not wait for Git"),
                 Self::TimedOut { .. } => write!(formatter, "Git operation timed out"),
+                Self::Cancelled => write!(formatter, "Git operation cancelled"),
             }
         }
     }
@@ -511,7 +570,9 @@ pub mod git_backend {
             // Start drains before input so a talkative child cannot block on a full pipe.
             // An input error must still kill and reap the child before this method returns.
             let status = match write_input(&mut child, &request.stdin) {
-                Ok(()) => wait_with_timeout(&mut child, request.timeout),
+                Ok(()) => {
+                    wait_with_timeout(&mut child, request.timeout, request.cancellation.as_ref())
+                }
                 Err(error) => {
                     let _ = child.kill();
                     let _ = child.wait();
@@ -546,11 +607,17 @@ pub mod git_backend {
     fn wait_with_timeout(
         child: &mut Child,
         timeout: Duration,
+        cancellation: Option<&CancellationToken>,
     ) -> Result<ExitStatus, GitExecutionError> {
         let started = Instant::now();
         loop {
             match child.try_wait().map_err(GitExecutionError::Wait)? {
                 Some(status) => return Ok(status),
+                None if cancellation.is_some_and(CancellationToken::is_cancelled) => {
+                    child.kill().map_err(GitExecutionError::Wait)?;
+                    let _ = child.wait().map_err(GitExecutionError::Wait)?;
+                    return Err(GitExecutionError::Cancelled);
+                }
                 None if started.elapsed() >= timeout => {
                     child.kill().map_err(GitExecutionError::Wait)?;
                     let _ = child.wait().map_err(GitExecutionError::Wait)?;
@@ -1018,11 +1085,12 @@ mod tests {
         domain::*,
         git_backend::*,
         repo_service::{
-            RepositoryCoordinator, RepositoryDiscoveryService, RepositoryStatusService,
+            MutationQueue, MutationQueueError, RepositoryCoordinator, RepositoryDiscoveryService,
+            RepositoryStatusService,
         },
         settings, status,
     };
-    use std::{path::PathBuf, time::Duration};
+    use std::{path::PathBuf, process::Command, time::Duration};
 
     fn repository() -> RepositoryIdentity {
         RepositoryIdentity::new(
@@ -1052,6 +1120,72 @@ mod tests {
         ));
         coordinator.accept_read(&current).unwrap();
         assert!(matches!(coordinator.state(), OperationState::Idle));
+    }
+
+    #[test]
+    fn mutation_queue_serializes_shared_git_directories_only() {
+        let shared = PathBuf::from(r"C:\work\.git");
+        let first = RepositoryIdentity::new(r"C:\work", &shared).unwrap();
+        let linked = RepositoryIdentity::new(r"C:\linked", &shared).unwrap();
+        let unrelated = RepositoryIdentity::new(r"C:\other", r"C:\other\.git").unwrap();
+        let mut queue = MutationQueue::default();
+        let permit = queue.try_begin(&first).unwrap();
+        assert_eq!(queue.try_begin(&linked), Err(MutationQueueError::Busy));
+        let unrelated_permit = queue.try_begin(&unrelated).unwrap();
+        queue.finish(unrelated_permit);
+        queue.finish(permit);
+        assert!(queue.try_begin(&linked).is_ok());
+    }
+
+    #[test]
+    fn mutation_queue_serializes_real_linked_worktrees() {
+        let root = std::env::temp_dir().join(format!("xgit-linked-{}", std::process::id()));
+        let linked = root.with_extension("linked");
+        std::fs::create_dir_all(&root).unwrap();
+        for args in [
+            vec!["init", "--quiet"],
+            vec!["config", "user.name", "Xgit test"],
+            vec!["config", "user.email", "test@example.invalid"],
+            vec!["commit", "--allow-empty", "--quiet", "-m", "initial"],
+        ] {
+            assert!(Command::new("git")
+                .arg("-C")
+                .arg(&root)
+                .args(args)
+                .status()
+                .unwrap()
+                .success());
+        }
+        assert!(Command::new("git")
+            .arg("-C")
+            .arg(&root)
+            .args([
+                "worktree",
+                "add",
+                "--quiet",
+                "-b",
+                "linked",
+                linked.to_str().unwrap()
+            ])
+            .status()
+            .unwrap()
+            .success());
+        let discovery = RepositoryDiscoveryService::new("git");
+        let first = discovery.discover_worktree(&root).unwrap();
+        let second = discovery.discover_worktree(&linked).unwrap();
+        assert_eq!(first.common_git_dir(), second.common_git_dir());
+        let mut queue = MutationQueue::default();
+        let permit = queue.try_begin(&first).unwrap();
+        assert_eq!(queue.try_begin(&second), Err(MutationQueueError::Busy));
+        queue.finish(permit);
+        assert!(Command::new("git")
+            .arg("-C")
+            .arg(&root)
+            .args(["worktree", "remove", "--force", linked.to_str().unwrap()])
+            .status()
+            .unwrap()
+            .success());
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -1094,6 +1228,61 @@ mod tests {
 
         assert_eq!(output.stdout.bytes.len(), 4);
         assert!(output.stdout.was_truncated);
+    }
+
+    #[test]
+    fn process_service_reaps_a_cancelled_child() {
+        let token = CancellationToken::default();
+        token.cancel();
+        assert!(matches!(
+            GitProcessService.run(
+                GitCommand::new("git")
+                    .arg("--version")
+                    .cancellation(token)
+                    .timeout(Duration::from_secs(5)),
+            ),
+            Err(GitExecutionError::Cancelled)
+        ));
+    }
+
+    #[test]
+    fn process_service_preserves_unicode_space_working_directory_arguments() {
+        let directory =
+            std::env::temp_dir().join(format!("xgit process space 日本語 {}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        assert!(Command::new("git")
+            .arg("init")
+            .arg("--quiet")
+            .arg(&directory)
+            .status()
+            .unwrap()
+            .success());
+        let output = GitProcessService
+            .run(
+                GitCommand::new("git")
+                    .arg("-C")
+                    .arg(&directory)
+                    .arg("rev-parse")
+                    .arg("--is-inside-work-tree"),
+            )
+            .unwrap();
+        assert!(output.status.success());
+        assert_eq!(output.stdout.bytes, b"true\n");
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn process_service_retains_bounded_child_failure_diagnostics() {
+        let output = GitProcessService
+            .run(
+                GitCommand::new("git")
+                    .arg("xgit-invalid-command")
+                    .output_limit(32),
+            )
+            .unwrap();
+        assert!(!output.status.success());
+        assert!(!output.stderr.bytes.is_empty());
+        assert!(output.stderr.was_truncated);
     }
 
     #[test]
