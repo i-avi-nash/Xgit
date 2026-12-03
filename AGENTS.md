@@ -24,3 +24,15 @@ The user requests efficient model selection for development and verification:
 Use disposable repositories for Git tests. Never remove locks or discard user work
 automatically. Keep actual test failures and unavailable Windows checks visible.
 Retain raw benchmark samples and distinguish fresh processes from cold OS caches.
+
+## Code-first execution and orchestration
+
+- Prioritize working Rust/GPUI features: roughly 70% implementation, 25% testing/debugging, 5% planning/documentation. These are guidelines, not gates.
+- Inspect current changes and preserve user work. Do not repeat completed tasks or rewrite existing plans unnecessarily.
+- Lead agent owns architecture, complex Git/concurrency decisions, integration and review. Delegate routine UI, utilities, bounded implementation, tests and inspection to lower-cost capable agents when supported.
+- Parallelize independent tasks with explicit file ownership or isolated worktrees. Give agents concise context and acceptance criteria. Avoid duplicate work; escalate only when needed.
+- Continue cohesive implementation without unnecessary approval pauses within available limits. Reserve capacity for integration and verification.
+- Prioritize native shell, repository status, virtualized history/diffs, staging, commits, branches/remotes, conflicts and recovery according to dependencies.
+- Never block the UI thread with Git operations. Coordinate mutations, parallelize safe reads, support safe cancellation, reject stale results, and use bounded caches and incremental refresh. Benchmark before replacing Git CLI with Gitoxide.
+- Compile and test using disposable Git fixtures. Preserve existing verification gates and report actual failures and Windows verification limitations.
+- Before ending, preserve and push authorized work and record concise status, blockers and the exact next task for cloud/desktop handoff.
