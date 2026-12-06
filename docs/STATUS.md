@@ -1,8 +1,14 @@
 # Delivery status
 
-Updated: 2026-12-01
+Updated: 2026-12-06
 
 ## Current state
+
+The source-control UI design is approved. Its browser prototype is saved under
+`design/web/` and the implementation handoff is in [UI handoff](UI-HANDOFF.md).
+Native UI implementation is paused at the user's request. The existing `xgit-shell`
+file is a minimal, unverified placeholder; the approved layout has not yet been
+ported to GPUI. The design prototype is not phase evidence or a release build.
 
 Phase 00.1 is merged to `main` at `8e33ac0`: minimal Rust workspace, Windows CI,
 deterministic fixtures and Git CLI measurement harness.
@@ -32,9 +38,10 @@ Narrator, and high contrast. These are not passed compatibility claims.
 
 ## Next action
 
-Phase 01.1 is complete. Begin Phase 01.2 Git process-service and coordinator hardening;
-retain the Phase 00.2 deferred Windows environments as explicit limitations. See
-[Phase 01 plan](stages/01-foundation.md).
+Resume the approved native UI implementation from [UI handoff](UI-HANDOFF.md) when
+requested. Before advancing Stage 01, reconcile the Phase 01.2 status in this file
+with the uncommitted evidence corrections and run the documented Windows gates.
+Retain the Phase 00.2 deferred Windows environments as explicit limitations.
 
 ## Open decisions and dependencies
 
