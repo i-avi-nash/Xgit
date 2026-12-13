@@ -2473,6 +2473,11 @@ impl Shell {
             || "No repository selected".to_string(),
             |name| name.to_string_lossy().into_owned(),
         );
+        let tab_name = if self.repository_path.is_some() {
+            repository_name.clone()
+        } else {
+            "Welcome".to_string()
+        };
         let branch_name = match &self.repository_status {
             RepositoryView::Ready { snapshot, .. } => snapshot.branch.head.as_ref().map_or_else(
                 || "No branch checked out".to_string(),
@@ -2503,7 +2508,6 @@ impl Shell {
                     .px_5()
                     .flex()
                     .items_center()
-                    .gap_2()
                     .gap_3()
                     .bg(c.surface(c.header))
                     .border_b_1()
@@ -2514,17 +2518,70 @@ impl Shell {
                         div()
                             .h(px(36.))
                             .mt_2()
-                            .px_4()
+                            .w(px(148.))
+                            .min_w_0()
+                            .px_3()
                             .flex()
                             .items_center()
+                            .gap_2()
                             .border_1()
                             .border_color(rgb(c.button_border))
-                            .rounded_sm()
+                            .rounded_t_sm()
                             .bg(c.surface(c.repository_chip))
-                            .child(text(format!("▤  {repository_name}"), c.text, 12.)),
+                            .child(text("▤", c.muted, 12.))
+                            .child(text(tab_name, c.text, 12.).flex_1().min_w_0().truncate())
+                            .when(self.repository_path.is_some(), |tab| {
+                                tab.child(
+                                    div()
+                                        .id("close-repository-tab")
+                                        .w(px(18.))
+                                        .h(px(18.))
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .rounded_sm()
+                                        .cursor_pointer()
+                                        .hover(move |style| style.bg(c.surface(c.nav_hover)))
+                                        .on_click({
+                                            let entity = entity.clone();
+                                            move |_, _, cx| {
+                                                let _ = entity.update(cx, |shell, cx| {
+                                                    shell.repository_path = None;
+                                                    shell.selected_commit = 0;
+                                                    shell.selected_commit_id = None;
+                                                    shell.route = Route::Workspace;
+                                                    shell.palette_open = false;
+                                                    shell.header_menu = None;
+                                                    shell.refresh_status(cx);
+                                                });
+                                            }
+                                        })
+                                        .child(text("×", c.muted, 15.)),
+                                )
+                            }),
                     )
-                    .child(div().flex_1())
-                    .child(text("NATIVE PREVIEW", c.sage, 10.)),
+                    .child(
+                        div()
+                            .id("add-repository-tab")
+                            .w(px(30.))
+                            .h(px(30.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded_sm()
+                            .cursor_pointer()
+                            .hover(move |style| style.bg(c.surface(c.nav_hover)))
+                            .on_click({
+                                let entity = entity.clone();
+                                move |_, _, cx| {
+                                    let _ = entity.update(cx, |shell, cx| {
+                                        shell.open_repository(cx);
+                                    });
+                                }
+                            })
+                            .child(text("+", c.text, 20.)),
+                    )
+                    .child(div().flex_1()),
             )
             .child(
                 div()
@@ -2983,7 +3040,6 @@ impl Shell {
                                     .id("welcome-open-repository")
                                     .cursor_pointer()
                                     .bg(c.surface(c.palette_selected))
-                                    .hover(|style| style.bg(c.surface(c.palette_hover)))
                                     .on_click(move |_, _, cx| {
                                         let _ = entity
                                             .update(cx, |shell, cx| shell.open_repository(cx));
