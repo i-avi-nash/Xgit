@@ -395,6 +395,13 @@ enum WorktreeView {
     Error(String),
 }
 
+const MAX_SIDEBAR_REFERENCE_ITEMS: usize = 24;
+
+struct SidebarReferenceItem {
+    label: String,
+    current: bool,
+}
+
 fn read_conflict_preview(
     root: &std::path::Path,
     path: &[u8],
@@ -957,6 +964,7 @@ struct Shell {
     tags: TagView,
     stashes: StashView,
     worktrees: WorktreeView,
+    reference_expanded: [bool; 5],
     picker_generation: u64,
     selected_file: Option<SelectedFile>,
     file_diff: FileDiff,
@@ -2309,48 +2317,317 @@ impl Shell {
             ))
             .child(text(title, if selected { c.text } else { c.muted }, 12.))
     }
+    fn sidebar_reference_data(
+        &self,
+        route: Route,
+    ) -> (Vec<SidebarReferenceItem>, usize, Option<&'static str>) {
+        if self.repository_path.is_none()
+            || matches!(&self.repository_status, RepositoryView::NoRepository)
+        {
+            return (Vec::new(), 0, None);
+        }
+        match &self.repository_status {
+            RepositoryView::Loading => {
+                return (Vec::new(), 0, Some("Loading repository…"));
+            }
+            RepositoryView::Error(_) => {
+                return (Vec::new(), 0, Some("Repository unavailable"));
+            }
+            RepositoryView::Ready { .. } | RepositoryView::NoRepository => {}
+        }
+        match route {
+            Route::Branches => match &self.local_branches {
+                LocalBranchView::Ready(branches) => (
+                    branches
+                        .iter()
+                        .take(MAX_SIDEBAR_REFERENCE_ITEMS)
+                        .map(|branch| SidebarReferenceItem {
+                            label: branch.name.clone(),
+                            current: branch.current,
+                        })
+                        .collect(),
+                    branches.len(),
+                    branches.is_empty().then_some("No local branches"),
+                ),
+                LocalBranchView::Error(_) => (Vec::new(), 0, Some("Branches unavailable")),
+                _ => (Vec::new(), 0, Some("Loading branches…")),
+            },
+            Route::Remotes => match &self.remotes {
+                RemoteView::Ready(remotes) => (
+                    remotes
+                        .iter()
+                        .take(MAX_SIDEBAR_REFERENCE_ITEMS)
+                        .map(|remote| SidebarReferenceItem {
+                            label: remote.name.clone(),
+                            current: false,
+                        })
+                        .collect(),
+                    remotes.len(),
+                    remotes.is_empty().then_some("No remotes"),
+                ),
+                RemoteView::Error(_) => (Vec::new(), 0, Some("Remotes unavailable")),
+                _ => (Vec::new(), 0, Some("Loading remotes…")),
+            },
+            Route::Tags => match &self.tags {
+                TagView::Ready(tags) => (
+                    tags.iter()
+                        .take(MAX_SIDEBAR_REFERENCE_ITEMS)
+                        .map(|tag| SidebarReferenceItem {
+                            label: tag.name.clone(),
+                            current: false,
+                        })
+                        .collect(),
+                    tags.len(),
+                    tags.is_empty().then_some("No tags"),
+                ),
+                TagView::Error(_) => (Vec::new(), 0, Some("Tags unavailable")),
+                _ => (Vec::new(), 0, Some("Loading tags…")),
+            },
+            Route::Stashes => match &self.stashes {
+                StashView::Ready(stashes) => (
+                    stashes
+                        .iter()
+                        .take(MAX_SIDEBAR_REFERENCE_ITEMS)
+                        .map(|stash| SidebarReferenceItem {
+                            label: if stash.subject.is_empty() {
+                                stash.selector.clone()
+                            } else {
+                                stash.subject.clone()
+                            },
+                            current: false,
+                        })
+                        .collect(),
+                    stashes.len(),
+                    stashes.is_empty().then_some("No stashes"),
+                ),
+                StashView::Error(_) => (Vec::new(), 0, Some("Stashes unavailable")),
+                _ => (Vec::new(), 0, Some("Loading stashes…")),
+            },
+            Route::Worktrees => match &self.worktrees {
+                WorktreeView::Ready(worktrees) => (
+                    worktrees
+                        .iter()
+                        .take(MAX_SIDEBAR_REFERENCE_ITEMS)
+                        .map(|worktree| SidebarReferenceItem {
+                            label: std::path::Path::new(&worktree.path)
+                                .file_name()
+                                .and_then(|name| name.to_str())
+                                .map_or_else(|| worktree.path.clone(), str::to_owned),
+                            current: false,
+                        })
+                        .collect(),
+                    worktrees.len(),
+                    worktrees.is_empty().then_some("No worktrees"),
+                ),
+                WorktreeView::Error(_) => (Vec::new(), 0, Some("Worktrees unavailable")),
+                _ => (Vec::new(), 0, Some("Loading worktrees…")),
+            },
+            _ => unreachable!("sidebar reference data requires a reference route"),
+        }
+    }
+
+    fn sidebar_reference_group(
+        &self,
+        title: &'static str,
+        route: Route,
+        group_index: usize,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let c = self.colors();
+        let selected = self.route == route;
+        let expanded = self.reference_expanded[group_index];
+        let (items, total, status) = self.sidebar_reference_data(route);
+        let route_entity = cx.entity();
+        let toggle_entity = cx.entity();
+        let mut group = div().flex().flex_col().child(
+            div()
+                .id(("reference-group", group_index))
+                .h(px(29.))
+                .mx_2()
+                .px_3()
+                .flex()
+                .items_center()
+                .gap_2()
+                .rounded_sm()
+                .border_1()
+                .border_color(rgb(if selected {
+                    c.nav_border_selected
+                } else {
+                    c.sidebar
+                }))
+                .bg(c.surface(if selected { c.nav_selected } else { c.sidebar }))
+                .hover(move |style| {
+                    style.bg(c.surface(if selected {
+                        c.nav_selected
+                    } else {
+                        c.nav_hover
+                    }))
+                })
+                .child(
+                    div()
+                        .id(("reference-route", group_index))
+                        .flex_1()
+                        .min_w_0()
+                        .h_full()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .cursor_pointer()
+                        .on_click(move |_, _, cx| {
+                            let _ = route_entity.update(cx, |shell, cx| {
+                                shell.route = route;
+                                shell.header_menu = None;
+                                cx.notify();
+                            });
+                        })
+                        .child(if route == Route::Branches {
+                            branch_icon(if selected { c.text } else { c.muted })
+                        } else {
+                            sidebar_icon(route.icon(), if selected { c.text } else { c.muted })
+                        })
+                        .child(
+                            text(title, if selected { c.text } else { c.muted }, 10.)
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .flex_1()
+                                .min_w_0()
+                                .truncate(),
+                        ),
+                )
+                .child(
+                    div()
+                        .id(("reference-toggle", group_index))
+                        .w(px(20.))
+                        .h_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .cursor_pointer()
+                        .on_click(move |_, _, cx| {
+                            let _ = toggle_entity.update(cx, |shell, cx| {
+                                shell.reference_expanded[group_index] =
+                                    !shell.reference_expanded[group_index];
+                                cx.notify();
+                            });
+                        })
+                        .child(text(if expanded { "⌄" } else { "›" }, c.muted, 13.)),
+                ),
+        );
+        if !expanded {
+            return group;
+        }
+        if let Some(status) = status {
+            return group.child(text(status, c.muted, 10.).pl_8().py_1().truncate());
+        }
+        for (index, item) in items.into_iter().enumerate() {
+            let entity = cx.entity();
+            let current = item.current;
+            group = group.child(
+                div()
+                    .id((
+                        "sidebar-reference",
+                        group_index * MAX_SIDEBAR_REFERENCE_ITEMS + index,
+                    ))
+                    .h(px(25.))
+                    .mx_2()
+                    .pl(px(28.))
+                    .pr_2()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .rounded_sm()
+                    .cursor_pointer()
+                    .hover(move |style| style.bg(c.surface(c.nav_hover)))
+                    .on_click(move |_, _, cx| {
+                        let _ = entity.update(cx, |shell, cx| {
+                            shell.route = route;
+                            shell.header_menu = None;
+                            cx.notify();
+                        });
+                    })
+                    .child(if current {
+                        sidebar_icon("●", c.sage)
+                    } else if route == Route::Branches {
+                        branch_icon(c.muted)
+                    } else {
+                        sidebar_icon(route.icon(), c.muted)
+                    })
+                    .child(text(item.label, c.text, 11.).flex_1().min_w_0().truncate()),
+            );
+        }
+        if total > MAX_SIDEBAR_REFERENCE_ITEMS {
+            let entity = cx.entity();
+            group = group.child(
+                div()
+                    .id(("sidebar-reference-more", group_index))
+                    .h(px(25.))
+                    .mx_2()
+                    .pl(px(28.))
+                    .flex()
+                    .items_center()
+                    .rounded_sm()
+                    .cursor_pointer()
+                    .hover(move |style| style.bg(c.surface(c.nav_hover)))
+                    .on_click(move |_, _, cx| {
+                        let _ = entity.update(cx, |shell, cx| {
+                            shell.route = route;
+                            shell.header_menu = None;
+                            cx.notify();
+                        });
+                    })
+                    .child(text(
+                        format!("+{} more · view all", total - MAX_SIDEBAR_REFERENCE_ITEMS),
+                        c.muted,
+                        10.,
+                    )),
+            );
+        }
+        group
+    }
+
     fn sidebar(&self, cx: &mut Context<Self>) -> Div {
         let c = self.colors();
-        let repository = match &self.repository_status {
-            RepositoryView::Ready { snapshot, .. } => snapshot.branch.head.as_ref().map_or_else(
-                || "No branch checked out".to_string(),
-                |head| String::from_utf8_lossy(head).into_owned(),
-            ),
-            RepositoryView::Loading if self.repository_path.is_some() => "Loading…".into(),
-            RepositoryView::Error(_) if self.repository_path.is_some() => "Unavailable".into(),
-            _ => String::new(),
-        };
+        let contents = div()
+            .id("sidebar-scroll")
+            .flex_1()
+            .min_h_0()
+            .py_3()
+            .flex()
+            .flex_col()
+            .overflow_y_scroll()
+            .child(text("WORKSPACE", c.muted, 10.).px_4().pb_2())
+            .child(self.nav("Workspace", Route::Workspace, cx))
+            .child(self.nav("Changes", Route::Changes, cx))
+            .child(self.nav("All commits", Route::AllCommits, cx))
+            .child(
+                div()
+                    .mx_4()
+                    .mt_3()
+                    .mb_2()
+                    .border_t_1()
+                    .border_color(rgb(c.line)),
+            )
+            .child(self.sidebar_reference_group("LOCAL BRANCHES", Route::Branches, 0, cx))
+            .child(self.sidebar_reference_group("REMOTES", Route::Remotes, 1, cx))
+            .child(self.sidebar_reference_group("TAGS", Route::Tags, 2, cx))
+            .child(self.sidebar_reference_group("STASHES", Route::Stashes, 3, cx))
+            .child(self.sidebar_reference_group("WORKTREES", Route::Worktrees, 4, cx))
+            .child(text("TOOLS", c.muted, 10.).px_4().pt_4().pb_2())
+            .child(self.nav("Activity", Route::Activity, cx))
+            .child(self.nav("Conflicts", Route::Conflicts, cx));
         div()
             .w(px(205.))
             .h_full()
-            .py_3()
             .flex()
             .flex_col()
             .bg(c.surface(c.sidebar))
             .border_r_1()
             .border_color(rgb(c.line))
-            .child(text("WORKSPACE", c.muted, 10.).px_4().pb_2())
-            .child(self.nav("Workspace", Route::Workspace, cx))
-            .child(self.nav("Changes", Route::Changes, cx))
-            .child(self.nav("All commits", Route::AllCommits, cx))
-            .child(text("REFERENCES", c.muted, 10.).px_4().pt_4().pb_2())
-            .child(self.nav("Local branches", Route::Branches, cx))
-            .child(if repository.is_empty() {
+            .child(contents)
+            .child(
                 div()
-            } else {
-                text(format!("Current: {repository}"), c.sage, 10.)
-                    .px_4()
-                    .py_1()
-            })
-            .child(self.nav("Remotes", Route::Remotes, cx))
-            .child(self.nav("Tags", Route::Tags, cx))
-            .child(self.nav("Stashes", Route::Stashes, cx))
-            .child(self.nav("Worktrees", Route::Worktrees, cx))
-            .child(text("TOOLS", c.muted, 10.).px_4().pt_4().pb_2())
-            .child(self.nav("Activity", Route::Activity, cx))
-            .child(self.nav("Conflicts", Route::Conflicts, cx))
-            .child(div().flex_1())
-            .child(self.nav("Settings", Route::Settings, cx))
+                    .py_2()
+                    .child(self.nav("Settings", Route::Settings, cx)),
+            )
     }
     fn header_menu_overlay(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let c = self.colors();
@@ -4936,6 +5213,7 @@ fn main() {
                             tags: TagView::Empty,
                             stashes: StashView::Empty,
                             worktrees: WorktreeView::Empty,
+                            reference_expanded: [true; 5],
                             picker_generation: 0,
                             selected_file: None,
                             file_diff: FileDiff::Empty,
