@@ -541,12 +541,21 @@ pub mod git_backend {
 
     impl std::error::Error for GitExecutionError {}
 
-    /// Runs one Git process on a worker thread. Output is always drained, while only a
-    /// bounded prefix is retained in memory. On timeout the child is killed and reaped.
+    /// Runs one Git process. This method blocks its caller; UI code must use `spawn`.
+    /// Output is always drained, while only a bounded prefix is retained in memory.
     #[derive(Clone, Debug, Default)]
     pub struct GitProcessService;
 
     impl GitProcessService {
+        /// Starts process work off the caller thread, including stdin writes and waiting.
+        pub fn spawn(
+            &self,
+            request: GitCommand,
+        ) -> thread::JoinHandle<Result<GitOutput, GitExecutionError>> {
+            let service = self.clone();
+            thread::spawn(move || service.run(request))
+        }
+
         pub fn run(&self, request: GitCommand) -> Result<GitOutput, GitExecutionError> {
             let mut command = Command::new(&request.executable);
             command
@@ -567,28 +576,33 @@ pub mod git_backend {
             let stderr_reader =
                 thread::spawn(move || CapturedOutput::read_limited(stderr, output_limit));
 
-            // Start drains before input so a talkative child cannot block on a full pipe.
-            // An input error must still kill and reap the child before this method returns.
-            let status = match write_input(&mut child, &request.stdin) {
-                Ok(()) => {
-                    wait_with_timeout(&mut child, request.timeout, request.cancellation.as_ref())
+            // A child may never read stdin. Keep writing off this worker so the
+            // cancellation/timeout loop can still kill and reap that child.
+            let mut stdin_writer = child.stdin.take().map(|mut stdin| {
+                let input = request.stdin;
+                thread::spawn(move || stdin.write_all(&input))
+            });
+            let status = wait_with_timeout(
+                &mut child,
+                request.timeout,
+                request.cancellation.as_ref(),
+                &mut stdin_writer,
+            );
+            // A descendant can inherit a pipe after its direct child is reaped. Do not
+            // let an error path wait indefinitely for such an inherited handle.
+            if let Some(writer) = stdin_writer {
+                if status.is_ok() {
+                    let input_result = join_after_exit(writer).map_err(GitExecutionError::Input)?;
+                    input_result.map_err(GitExecutionError::Input)?;
                 }
-                Err(error) => {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    Err(error)
-                }
-            };
-            let stdout = stdout_reader
-                .join()
-                .map_err(|_| GitExecutionError::Output(io::Error::other("stdout reader panicked")))?
-                .map_err(GitExecutionError::Output)?;
-            let stderr = stderr_reader
-                .join()
-                .map_err(|_| GitExecutionError::Output(io::Error::other("stderr reader panicked")))?
-                .map_err(GitExecutionError::Output)?;
+            }
             let status = status?;
-
+            let stdout = join_after_exit(stdout_reader)
+                .map_err(GitExecutionError::Output)?
+                .map_err(GitExecutionError::Output)?;
+            let stderr = join_after_exit(stderr_reader)
+                .map_err(GitExecutionError::Output)?
+                .map_err(GitExecutionError::Output)?;
             Ok(GitOutput {
                 status,
                 stdout,
@@ -597,35 +611,72 @@ pub mod git_backend {
         }
     }
 
-    fn write_input(child: &mut Child, input: &[u8]) -> Result<(), GitExecutionError> {
-        if let Some(mut stdin) = child.stdin.take() {
-            stdin.write_all(input).map_err(GitExecutionError::Input)?;
+    fn join_after_exit<T>(worker: thread::JoinHandle<T>) -> io::Result<T> {
+        let deadline = Instant::now() + Duration::from_secs(1);
+        while !worker.is_finished() {
+            if Instant::now() >= deadline {
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "child pipe remained open after exit",
+                ));
+            }
+            thread::sleep(Duration::from_millis(10));
         }
-        Ok(())
+        worker
+            .join()
+            .map_err(|_| io::Error::other("child pipe worker panicked"))
     }
 
     fn wait_with_timeout(
         child: &mut Child,
         timeout: Duration,
         cancellation: Option<&CancellationToken>,
+        stdin_writer: &mut Option<thread::JoinHandle<io::Result<()>>>,
     ) -> Result<ExitStatus, GitExecutionError> {
         let started = Instant::now();
         loop {
-            match child.try_wait().map_err(GitExecutionError::Wait)? {
+            if cancellation.is_some_and(CancellationToken::is_cancelled) {
+                terminate_child(child)?;
+                return Err(GitExecutionError::Cancelled);
+            }
+            if started.elapsed() >= timeout {
+                terminate_child(child)?;
+                return Err(GitExecutionError::TimedOut { timeout });
+            }
+            if stdin_writer
+                .as_ref()
+                .is_some_and(thread::JoinHandle::is_finished)
+            {
+                let result = stdin_writer.take().expect("finished writer").join();
+                if let Err(error) =
+                    result.unwrap_or_else(|_| Err(io::Error::other("stdin writer panicked")))
+                {
+                    terminate_child(child)?;
+                    return Err(GitExecutionError::Input(error));
+                }
+            }
+            let waited = match child.try_wait() {
+                Ok(waited) => waited,
+                Err(error) => {
+                    let _ = terminate_child(child);
+                    return Err(GitExecutionError::Wait(error));
+                }
+            };
+            match waited {
                 Some(status) => return Ok(status),
-                None if cancellation.is_some_and(CancellationToken::is_cancelled) => {
-                    child.kill().map_err(GitExecutionError::Wait)?;
-                    let _ = child.wait().map_err(GitExecutionError::Wait)?;
-                    return Err(GitExecutionError::Cancelled);
-                }
-                None if started.elapsed() >= timeout => {
-                    child.kill().map_err(GitExecutionError::Wait)?;
-                    let _ = child.wait().map_err(GitExecutionError::Wait)?;
-                    return Err(GitExecutionError::TimedOut { timeout });
-                }
                 None => thread::sleep(Duration::from_millis(10)),
             }
         }
+    }
+
+    fn terminate_child(child: &mut Child) -> Result<(), GitExecutionError> {
+        if let Err(error) = child.kill() {
+            if child.try_wait().map_err(GitExecutionError::Wait)?.is_none() {
+                return Err(GitExecutionError::Wait(error));
+            }
+        }
+        let _ = child.wait().map_err(GitExecutionError::Wait)?;
+        Ok(())
     }
 }
 
@@ -1243,6 +1294,89 @@ mod tests {
             ),
             Err(GitExecutionError::Cancelled)
         ));
+    }
+
+    #[test]
+    #[ignore]
+    fn process_service_blocked_stdin_child() {
+        std::fs::write("started.pid", std::process::id().to_string()).unwrap();
+        std::thread::sleep(Duration::from_secs(20));
+    }
+
+    fn blocked_stdin_command(name: &str) -> (GitCommand, std::path::PathBuf) {
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let directory = std::env::temp_dir().join(format!(
+            "xgit-blocked-stdin-{name}-{}-{nonce}",
+            std::process::id()
+        ));
+        std::fs::create_dir(&directory).unwrap();
+        let command = GitCommand::new(std::env::current_exe().unwrap())
+            .arg("--exact")
+            .arg("tests::process_service_blocked_stdin_child")
+            .arg("--ignored")
+            .current_dir(&directory)
+            .stdin(vec![b'x'; 16 * 1024 * 1024]);
+        (command, directory)
+    }
+
+    fn wait_for_blocked_child(directory: &std::path::Path) {
+        let started = std::time::Instant::now();
+        while !directory.join("started.pid").exists() {
+            assert!(
+                started.elapsed() < Duration::from_secs(5),
+                "child did not start"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn process_service_cancels_a_running_child_with_blocked_stdin() {
+        let (command, directory) = blocked_stdin_command("cancel");
+        let token = CancellationToken::default();
+        let started = std::time::Instant::now();
+        let task = GitProcessService.spawn(
+            command
+                .cancellation(token.clone())
+                .timeout(Duration::from_secs(10)),
+        );
+        assert!(started.elapsed() < Duration::from_secs(1));
+        wait_for_blocked_child(&directory);
+        assert!(!task.is_finished(), "stdin should still be blocked");
+
+        token.cancel();
+        assert!(matches!(
+            task.join().unwrap(),
+            Err(GitExecutionError::Cancelled)
+        ));
+        assert!(started.elapsed() < Duration::from_secs(5));
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn process_service_times_out_blocked_stdin_without_blocking_other_work() {
+        let (command, directory) = blocked_stdin_command("timeout");
+        let started = std::time::Instant::now();
+        let task = GitProcessService.spawn(command.timeout(Duration::from_secs(2)));
+        wait_for_blocked_child(&directory);
+        assert!(!task.is_finished(), "stdin should still be blocked");
+
+        let unrelated = GitProcessService
+            .run(GitCommand::new("git").arg("--version"))
+            .unwrap();
+        assert!(unrelated.status.success());
+        assert!(!task.is_finished(), "unrelated work should finish first");
+        assert!(matches!(
+            task.join().unwrap(),
+            Err(GitExecutionError::TimedOut { .. })
+        ));
+        assert!(started.elapsed() < Duration::from_secs(5));
+        std::fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]

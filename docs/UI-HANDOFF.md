@@ -1,6 +1,7 @@
 # Approved UI handoff
 
-Saved: 2026-12-06; updated 2026-12-13 (Asia/Calcutta). Native UI work remains paused.
+Saved: 2026-12-06; updated 2026-12-13 (Asia/Calcutta). Native UI development is
+paused at the user's request. Resume from the handoff below.
 
 ## Approved design
 
@@ -16,14 +17,64 @@ Saved: 2026-12-06; updated 2026-12-13 (Asia/Calcutta). Native UI work remains pa
 - The latest Workspace and Changes layouts, tabs, staging mock, and Commit label were inspected in the integrated browser. `node --check design/web/app.js` passed. These are prototype checks only.
 - The prototype simulates Git; it does not inspect or mutate a real repository. Some secondary controls remain illustrative.
 
+## Native UI progress at pause
+
+- `crates/xgit/src/bin/shell.rs` now contains a native GPUI workbench rather than the
+  original empty shell. It uses real local repository status/history and read-only
+  reference listings, plus explicit unavailable states for Git mutations and remote
+  actions that belong to later phases.
+- Implemented surfaces include Workspace with history graph and commit detail tabs,
+  All commits, Fork-style Changes layout, local branches, remotes, tags, stashes,
+  Worktrees, Conflicts, Activity, Settings, and a no-repository Welcome screen.
+  The user-approved compact graphite palette, bordered flat buttons, sage selection,
+  and inset translucent selection/hover styling remain the visual target.
+- Worktrees now show branch/detached/bare state, abbreviated HEAD, locked and
+  prunable markers, and truncate long paths/hashes. The parser rejects malformed
+  lock/prune markers.
+- Welcome's Open repository button opens the existing folder picker. Clone/Create
+  remain clearly marked as later work. Activity shows an honest empty state until
+  operations are connected. Settings currently persists theme and shows unavailable
+  placeholders for density and font preferences. Conflicts displays unresolved
+  files beside a stage-preview placeholder; resolution is unavailable.
+- Windows GUI reload reviews were performed for Welcome, Settings, Activity,
+  Worktrees, and a populated Conflicts view backed by a disposable local repository.
+  The Open repository picker was opened and canceled. No screenshot artifacts were
+  added, so these are implementation checks, not phase evidence or visual sign-off.
+- Verification at pause on Windows: `cargo check --locked --features shell
+  --bin xgit-shell`, `cargo fmt --all -- --check`, and
+  `cargo test --locked -p xgit --features shell -- --test-threads=1` passed.
+  Serialized test results: 27 library passed / 1 ignored, 1 IME feasibility passed,
+  24 shell tests passed. A previous parallel run encountered a transient Windows
+  temporary-file lock in `persistent_cat_file_can_be_cancelled`; serial rerun passed.
+
+## Resume checklist
+
+1. Review current dirty files before editing. At pause, `crates/xgit/src/bin/shell.rs`
+   contains ongoing UI work. `crates/xgit/src/lib.rs` and
+   `crates/xgit/src/phase00_backend.rs` contain pre-existing backend work and were
+   not part of the latest UI changes; preserve them.
+2. Continue comparing each major UI screen with the approved prototype and reload
+   the native app after each major change so the user can review it visually.
+3. Remaining UI review areas include Settings parity and search, populated Activity,
+   richer selectable conflict previews, and the remaining reference/action states.
+   Keep Git mutations, auth, and remote sync as placeholders until their phases.
+4. Do not claim Phase 01.2, Phase 01.3, or Stage 01 complete from the UI work. Phase
+   01.2 still needs cancellation-safe stdin scheduling and a worker boundary test;
+   Phase 01.3 still needs its documented shell behavior and Windows GUI gates.
+5. The UI has not been committed or pushed at this pause point. Push only when the
+   documented phase gates and delivery direction are satisfied.
+
 ## Native implementation handoff
 
 - Architecture decision D02 requires a Rust native UI. GPUI 0.2.2 is the accepted Stage 00 candidate with the documented Windows limitations. Phase 01.3 specifies lifecycle, settings, command palette, and Windows verification gates.
-- `crates/xgit/src/bin/shell.rs` and its Cargo feature now accompany this handoff. The file still contains the minimal “No repository is open” shell. A proposed replacement patch did **not** apply; no approved-layout native implementation was completed. `cargo check --workspace --locked --features shell --bin xgit-shell` passed on Windows, but the GUI was not launched or visually verified.
-- On resume, first inspect the existing dirty Rust and phase files. Build the native shell incrementally with sample data and clear placeholders. Replace sample panes with repository snapshots as their phases land. Keep UI callbacks free of blocking Git work.
+- `crates/xgit/src/bin/shell.rs` and its Cargo feature accompany this handoff. The native shell has been incrementally implemented and visually launched on Windows; see “Native UI progress at pause.”
+- Continue using repository snapshots and bounded background reads for screens whose phase supports them. Keep UI callbacks free of blocking Git work and keep unsupported actions visibly unavailable.
 - Run `cargo fmt --check`, an appropriate `cargo check --locked --features shell --bin xgit-shell`, affected tests, and an actual Windows GUI review before claiming native UI progress. Record unavailable gates as such. Ask a lower usage model for a narrow UI code review after implementation, as requested by the user.
 - Do not mark Phase 01.3 or Stage 01 complete until the phase evidence and Windows checks pass. Phase 01.2 remains in progress for blocked-stdin cancellation and worker-boundary verification.
 
 ## Git boundary at pause
 
-The approved design was saved in commit `154ddfd`. This follow-up publishes the previously local minimal shell and the Phase 01.2 status corrections at the user's request. It does not claim a phase gate or approved native UI implementation.
+The approved design was saved in commit `154ddfd`. Current UI and pre-existing Rust
+work remain uncommitted on `codex/stage-01-foundation-integration`. No phase gate is
+claimed by this UI handoff. See `git status` before resuming and preserve the existing
+backend changes.

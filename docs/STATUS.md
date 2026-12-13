@@ -6,9 +6,23 @@ Updated: 2026-12-13
 
 The source-control UI design is approved. Its browser prototype is saved under
 `design/web/` and the implementation handoff is in [UI handoff](UI-HANDOFF.md).
-Native UI implementation remains paused. The minimal `xgit-shell` GPUI placeholder
-builds on Windows, but the approved layout has not yet been ported or visually
-verified. The design prototype is not phase evidence or a release build.
+Native GPUI UI development has started and is paused at the user's request on
+2026-12-13. The native shell now includes Workspace/history and commit inspection,
+Changes, All commits, local branches, remotes, tags, stashes, worktrees, Conflicts,
+Activity, Settings, and a Welcome screen when no repository is open. Read-only
+repository views use local Git data; future mutation, authentication, and sync
+controls remain visibly unavailable. The Windows app was launched and visually
+reviewed after reloads for Welcome, Settings, Activity, Worktrees, and populated
+Conflicts. These UI reviews are not stored phase evidence and do not complete
+Phase 01.2, Phase 01.3, or Stage 01.
+
+On Windows, `cargo check --locked --features shell --bin xgit-shell`,
+`cargo fmt --all -- --check`, and the serialized shell test suite passed at the
+pause point. The full result was 27 library tests passed / 1 ignored, 1 IME
+feasibility test passed, and 24 shell tests passed. One earlier parallel run had a
+transient Windows temp-file lock failure in `persistent_cat_file_can_be_cancelled`;
+the serial rerun passed. See [UI handoff](UI-HANDOFF.md) for changed and untouched
+files and the next UI tasks.
 
 Phase 00.1 is merged to `main` at `8e33ac0`: minimal Rust workspace, Windows CI,
 deterministic fixtures and Git CLI measurement harness.
@@ -38,10 +52,12 @@ Narrator, and high contrast. These are not passed compatibility claims.
 
 ## Next action
 
-Resume the approved native UI implementation from [UI handoff](UI-HANDOFF.md) when
-requested. Phase 01.2 still needs cancellation-safe stdin scheduling and a worker
-boundary test. Phase 01.3 needs the documented shell behavior and Windows GUI gates.
-Retain the Phase 00.2 deferred Windows environments as explicit limitations.
+When work resumes, continue the approved UI pass from [UI handoff](UI-HANDOFF.md),
+visually reload the native app after each major screen change, and review remaining
+screen parity and placeholder affordances. After UI work, return to Phase 01.2's
+cancellation-safe stdin scheduling and worker boundary test, then complete Phase
+01.3's documented shell behavior and Windows GUI gates. Keep Phase 00.2's deferred
+Windows environments explicit.
 
 ## Open decisions and dependencies
 
