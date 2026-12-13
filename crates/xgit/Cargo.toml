@@ -7,6 +7,7 @@ publish.workspace = true
 
 [features]
 ui-feasibility = ["dep:gpui", "dep:unicode-segmentation"]
+shell = ["ui-feasibility"]
 gix-spike = ["dep:gix"]
 
 [dependencies]
@@ -29,6 +30,11 @@ required-features = ["ui-feasibility"]
 name = "xgit-ime-feasibility"
 path = "src/bin/ime_feasibility.rs"
 required-features = ["ui-feasibility"]
+
+[[bin]]
+name = "xgit-shell"
+path = "src/bin/shell.rs"
+required-features = ["shell"]
 
 [[bin]]
 name = "xgit-backend-spike"

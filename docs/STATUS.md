@@ -1,14 +1,14 @@
 # Delivery status
 
-Updated: 2026-12-06
+Updated: 2026-12-13
 
 ## Current state
 
 The source-control UI design is approved. Its browser prototype is saved under
 `design/web/` and the implementation handoff is in [UI handoff](UI-HANDOFF.md).
-Native UI implementation is paused at the user's request. The existing `xgit-shell`
-file is a minimal, unverified placeholder; the approved layout has not yet been
-ported to GPUI. The design prototype is not phase evidence or a release build.
+Native UI implementation remains paused. The minimal `xgit-shell` GPUI placeholder
+builds on Windows, but the approved layout has not yet been ported or visually
+verified. The design prototype is not phase evidence or a release build.
 
 Phase 00.1 is merged to `main` at `8e33ac0`: minimal Rust workspace, Windows CI,
 deterministic fixtures and Git CLI measurement harness.
@@ -26,7 +26,7 @@ Narrator, and high contrast. These are not passed compatibility claims.
 | Stage | Status | Completed phases | Evidence |
 |---|---|---|---|
 | [00 Windows feasibility and performance baseline](stages/00-feasibility.md) | Complete with documented Phase 00.2 user-deferred limitations | 00.1, 00.2, 00.3 | [00.1 evidence](evidence/00.1.md), [00.2 evidence](evidence/00.2.md), [00.3 evidence](evidence/00.3.md) |
-| [01 Application foundation and Windows shell](stages/01-foundation.md) | In progress; 01.1 complete, 01.2 next | 01.1 | [01.1 evidence](evidence/01.1.md) |
+| [01 Application foundation and Windows shell](stages/01-foundation.md) | In progress; 01.1 complete, 01.2 and 01.3 open | 01.1 | [01.1 evidence](evidence/01.1.md), [01.2 evidence](evidence/01.2.md) |
 | [02 Repository discovery and working-tree status](stages/02-repository-status.md) | Planned | None | Not run |
 | [03 History graph and read-only diff workbench](stages/03-history-diff.md) | Planned | None | Not run |
 | [04 Staging, commits and safe local operations](stages/04-local-changes.md) | Planned | None | Not run |
@@ -39,8 +39,8 @@ Narrator, and high contrast. These are not passed compatibility claims.
 ## Next action
 
 Resume the approved native UI implementation from [UI handoff](UI-HANDOFF.md) when
-requested. Before advancing Stage 01, reconcile the Phase 01.2 status in this file
-with the uncommitted evidence corrections and run the documented Windows gates.
+requested. Phase 01.2 still needs cancellation-safe stdin scheduling and a worker
+boundary test. Phase 01.3 needs the documented shell behavior and Windows GUI gates.
 Retain the Phase 00.2 deferred Windows environments as explicit limitations.
 
 ## Open decisions and dependencies

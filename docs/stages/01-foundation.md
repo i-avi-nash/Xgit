@@ -50,7 +50,7 @@ Do not mark this phase complete based on implementation alone.
 
 ## Phase 01.2: Git process service and coordinator
 
-Status: Complete
+Status: In progress; blocked-stdin cancellation and worker-boundary verification remain open
 
 ### Development steps
 
@@ -75,7 +75,7 @@ Do not mark this phase complete based on implementation alone.
 
 ## Phase 01.3: Windows shell and local settings
 
-Status: Planned
+Status: In progress; a minimal GPUI shell stub is available, but the documented behavior and Windows verification remain open
 
 ### Development steps
 

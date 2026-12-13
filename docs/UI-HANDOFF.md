@@ -1,6 +1,6 @@
 # Approved UI handoff
 
-Saved: 2026-12-06 (Asia/Calcutta). Work paused at the user's request.
+Saved: 2026-12-06; updated 2026-12-13 (Asia/Calcutta). Native UI work remains paused.
 
 ## Approved design
 
@@ -19,11 +19,11 @@ Saved: 2026-12-06 (Asia/Calcutta). Work paused at the user's request.
 ## Native implementation handoff
 
 - Architecture decision D02 requires a Rust native UI. GPUI 0.2.2 is the accepted Stage 00 candidate with the documented Windows limitations. Phase 01.3 specifies lifecycle, settings, command palette, and Windows verification gates.
-- `crates/xgit/src/bin/shell.rs` and its Cargo feature are uncommitted pre-existing work. The file still contains the minimal “No repository is open” shell. A proposed replacement patch did **not** apply; no approved-layout native implementation or build was completed in this handoff.
+- `crates/xgit/src/bin/shell.rs` and its Cargo feature now accompany this handoff. The file still contains the minimal “No repository is open” shell. A proposed replacement patch did **not** apply; no approved-layout native implementation was completed. `cargo check --workspace --locked --features shell --bin xgit-shell` passed on Windows, but the GUI was not launched or visually verified.
 - On resume, first inspect the existing dirty Rust and phase files. Build the native shell incrementally with sample data and clear placeholders. Replace sample panes with repository snapshots as their phases land. Keep UI callbacks free of blocking Git work.
 - Run `cargo fmt --check`, an appropriate `cargo check --locked --features shell --bin xgit-shell`, affected tests, and an actual Windows GUI review before claiming native UI progress. Record unavailable gates as such. Ask a lower usage model for a narrow UI code review after implementation, as requested by the user.
-- Do not mark Phase 01.3 or Stage 01 complete until the phase evidence and Windows checks pass. The current `docs/STATUS.md` Phase 01.2 line conflicts with uncommitted `docs/evidence/01.2.md` and `docs/stages/01-foundation.md` corrections; reconcile before further phase claims.
+- Do not mark Phase 01.3 or Stage 01 complete until the phase evidence and Windows checks pass. Phase 01.2 remains in progress for blocked-stdin cancellation and worker-boundary verification.
 
 ## Git boundary at pause
 
-Only the design prototype and this documentation are being saved in the handoff commit. Preserve unrelated uncommitted `crates/xgit/Cargo.toml`, `crates/xgit/src/bin/shell.rs`, `docs/evidence/01.2.md`, and `docs/stages/01-foundation.md` exactly as found.
+The approved design was saved in commit `154ddfd`. This follow-up publishes the previously local minimal shell and the Phase 01.2 status corrections at the user's request. It does not claim a phase gate or approved native UI implementation.
