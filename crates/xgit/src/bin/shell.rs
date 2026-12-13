@@ -1,4 +1,5 @@
 //! Native workbench preview with read-only status and recent history.
+mod settings_search_input;
 mod ui_components;
 
 use gpui::{
@@ -7,6 +8,7 @@ use gpui::{
     PathPromptOptions, Render, ScrollStrategy, UniformListScrollHandle, Window, WindowAppearance,
     WindowBackgroundAppearance, WindowBounds, WindowOptions,
 };
+use settings_search_input::SettingsSearchInput;
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -221,8 +223,8 @@ enum SettingsSection {
 
 impl SettingsSection {
     const ALL: [Self; 7] = [
-        Self::Appearance,
         Self::General,
+        Self::Appearance,
         Self::Git,
         Self::Accounts,
         Self::Diff,
@@ -840,6 +842,8 @@ struct Shell {
     settings_message: Option<&'static str>,
     route: Route,
     settings_section: SettingsSection,
+    settings_search: gpui::Entity<SettingsSearchInput>,
+    _settings_search_subscription: gpui::Subscription,
     detail_tab: DetailTab,
     selected_commit: usize,
     selected_commit_id: Option<String>,
@@ -4260,6 +4264,12 @@ impl Shell {
                     note("Settings read and write failures appear as short shell messages."),
                 )),
         };
+        let query = self.settings_search.read(cx).content.trim().to_lowercase();
+        let matches: Vec<_> = SettingsSection::ALL
+            .into_iter()
+            .filter(|section| section.title().to_lowercase().contains(&query))
+            .collect();
+        let selected_matches = matches.contains(&self.settings_section);
         let mut sections = div()
             .w(px(178.))
             .h_full()
@@ -4269,7 +4279,7 @@ impl Shell {
             .bg(c.surface(c.sidebar))
             .border_r_1()
             .border_color(rgb(c.line));
-        for section in SettingsSection::ALL {
+        for section in matches.iter().copied() {
             let selected = self.settings_section == section;
             let entity = cx.entity();
             sections = sections.child(
@@ -4314,6 +4324,16 @@ impl Shell {
                     )),
             );
         }
+        if matches.is_empty() {
+            sections = sections.child(div().px_3().py_2().child(text(
+                "No matching settings",
+                c.muted,
+                11.,
+            )));
+        }
+        let search = self.settings_search.clone();
+        let clear_search = self.settings_search.clone();
+        let close_settings = cx.entity();
         div()
             .flex_1()
             .min_h_0()
@@ -4327,7 +4347,53 @@ impl Shell {
                     .items_center()
                     .border_b_1()
                     .border_color(rgb(c.line))
-                    .child(text("Settings", c.text, 18.)),
+                    .justify_between()
+                    .child(text("Settings", c.text, 18.))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .w(px(310.))
+                                    .h(px(28.))
+                                    .px_2()
+                                    .flex()
+                                    .items_center()
+                                    .border_1()
+                                    .border_color(rgb(c.button_border))
+                                    .rounded_sm()
+                                    .bg(c.surface(c.button_bg))
+                                    .text_color(rgb(c.text))
+                                    .child(text("⌕", c.muted, 14.).font_family("Segoe UI Symbol"))
+                                    .child(search),
+                            )
+                            .when(!query.is_empty(), |this| {
+                                this.child(
+                                    div()
+                                        .id("clear-settings-search")
+                                        .cursor_pointer()
+                                        .child(text("×", c.muted, 17.))
+                                        .on_click(move |_, window, cx| {
+                                            clear_search.update(cx, |input, cx| input.clear(cx));
+                                            window.focus(&clear_search.focus_handle(cx));
+                                        }),
+                                )
+                            })
+                            .child(
+                                icon_button("×", c)
+                                    .id("settings-close")
+                                    .cursor_pointer()
+                                    .on_click(move |_, _, cx| {
+                                        let _ = close_settings.update(cx, |shell, cx| {
+                                            shell.route = Route::Workspace;
+                                            shell.header_menu = None;
+                                            cx.notify();
+                                        });
+                                    }),
+                            ),
+                    ),
             )
             .child(
                 div().flex_1().min_h_0().flex().child(sections).child(
@@ -4340,8 +4406,24 @@ impl Shell {
                         .flex_col()
                         .gap_4()
                         .overflow_y_scroll()
-                        .child(text(self.settings_section.title(), c.text, 16.))
-                        .child(body),
+                        .child(text(
+                            if selected_matches || query.is_empty() {
+                                self.settings_section.title()
+                            } else {
+                                "Search settings"
+                            },
+                            c.text,
+                            16.,
+                        ))
+                        .child(if selected_matches || query.is_empty() {
+                            body
+                        } else {
+                            div().child(text(
+                                "Select a matching category on the left.",
+                                c.muted,
+                                12.,
+                            ))
+                        }),
                 ),
             )
     }
@@ -4504,6 +4586,66 @@ fn main() {
             KeyBinding::new("ctrl-1", WorkspaceRoute, None),
             KeyBinding::new("ctrl-2", ChangesRoute, None),
             KeyBinding::new("ctrl-3", SettingsRoute, None),
+            KeyBinding::new(
+                "backspace",
+                settings_search_input::Backspace,
+                Some("SettingsSearchInput"),
+            ),
+            KeyBinding::new(
+                "delete",
+                settings_search_input::Delete,
+                Some("SettingsSearchInput"),
+            ),
+            KeyBinding::new(
+                "left",
+                settings_search_input::Left,
+                Some("SettingsSearchInput"),
+            ),
+            KeyBinding::new(
+                "right",
+                settings_search_input::Right,
+                Some("SettingsSearchInput"),
+            ),
+            KeyBinding::new(
+                "shift-left",
+                settings_search_input::SelectLeft,
+                Some("SettingsSearchInput"),
+            ),
+            KeyBinding::new(
+                "shift-right",
+                settings_search_input::SelectRight,
+                Some("SettingsSearchInput"),
+            ),
+            KeyBinding::new(
+                "ctrl-a",
+                settings_search_input::SelectAll,
+                Some("SettingsSearchInput"),
+            ),
+            KeyBinding::new(
+                "ctrl-v",
+                settings_search_input::Paste,
+                Some("SettingsSearchInput"),
+            ),
+            KeyBinding::new(
+                "ctrl-c",
+                settings_search_input::Copy,
+                Some("SettingsSearchInput"),
+            ),
+            KeyBinding::new(
+                "ctrl-x",
+                settings_search_input::Cut,
+                Some("SettingsSearchInput"),
+            ),
+            KeyBinding::new(
+                "home",
+                settings_search_input::Home,
+                Some("SettingsSearchInput"),
+            ),
+            KeyBinding::new(
+                "end",
+                settings_search_input::End,
+                Some("SettingsSearchInput"),
+            ),
         ]);
         let bounds = restored_bounds(settings.window, cx);
         let window = cx
@@ -4515,6 +4657,9 @@ fn main() {
                 },
                 |_, cx| {
                     cx.new(|cx| {
+                        let settings_search = cx.new(SettingsSearchInput::new);
+                        let settings_search_subscription =
+                            cx.observe(&settings_search, |_, _, cx| cx.notify());
                         let mut shell = Shell {
                             focus: cx.focus_handle(),
                             palette_open: false,
@@ -4527,6 +4672,8 @@ fn main() {
                             settings_message: startup_message,
                             route: Route::Workspace,
                             settings_section: SettingsSection::Appearance,
+                            settings_search,
+                            _settings_search_subscription: settings_search_subscription,
                             detail_tab: DetailTab::Commit,
                             selected_commit: 0,
                             selected_commit_id: None,
