@@ -850,7 +850,7 @@ enum DiffLineKind {
     Deleted,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct DiffLine<'a> {
     kind: DiffLineKind,
     old_line: Option<u64>,
@@ -859,6 +859,12 @@ struct DiffLine<'a> {
 }
 
 const MAX_DIFF_LINES: usize = 4096;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DiffMode {
+    Unified,
+    Split,
+}
 
 fn hunk_range(value: &str) -> Option<(u64, u64)> {
     let (start, count) = value.split_once(',').unwrap_or((value, "1"));
@@ -980,6 +986,7 @@ struct Shell {
     picker_generation: u64,
     selected_file: Option<SelectedFile>,
     file_diff: FileDiff,
+    diff_mode: DiffMode,
     diff_generation: u64,
     commit_changes: CommitPathView,
     commit_tree: CommitPathView,
@@ -1152,12 +1159,102 @@ fn diff_row(row: DiffLine<'_>, c: ThemeColors) -> Div {
         )
 }
 
-fn diff_body(diff: &FileDiff, c: ThemeColors) -> Div {
+fn split_diff_cell(row: Option<DiffLine<'_>>, old: bool, c: ThemeColors) -> Div {
+    let (number, content, background, foreground) = match row {
+        Some(row) => {
+            let (background, foreground) = match row.kind {
+                DiffLineKind::Added => (c.diff_added_bg, c.diff_added_text),
+                DiffLineKind::Deleted => (c.diff_deleted_bg, c.diff_deleted_text),
+                _ => (c.panel, c.text),
+            };
+            (
+                if old { row.old_line } else { row.new_line },
+                row.content,
+                background,
+                foreground,
+            )
+        }
+        None => (None, "", c.panel, c.text),
+    };
+    div()
+        .flex_1()
+        .min_w(px(300.))
+        .h(px(20.))
+        .flex()
+        .items_center()
+        .bg(c.surface(background))
+        .child(
+            text(
+                number.map_or_else(String::new, |n| n.to_string()),
+                c.muted,
+                10.,
+            )
+            .w(px(45.))
+            .flex()
+            .justify_end()
+            .pr_2(),
+        )
+        .child(
+            text(content.to_string(), foreground, 11.)
+                .whitespace_nowrap()
+                .pr_3(),
+        )
+}
+
+fn split_diff_row(old: Option<DiffLine<'_>>, new: Option<DiffLine<'_>>, c: ThemeColors) -> Div {
+    div()
+        .min_w_full()
+        .flex()
+        .font_family("Consolas")
+        .child(split_diff_cell(old, true, c))
+        .child(split_diff_cell(new, false, c))
+}
+
+fn diff_body(diff: &FileDiff, mode: DiffMode, c: ThemeColors) -> Div {
     match diff {
         FileDiff::Patch(patch) => {
             let mut body = div().flex().flex_col().min_w_full();
-            for row in diff_lines(patch) {
-                body = body.child(diff_row(row, c));
+            let rows = diff_lines(patch);
+            let mut index = 0;
+            while index < rows.len() {
+                let row = rows[index];
+                if mode == DiffMode::Unified {
+                    body = body.child(diff_row(row, c));
+                    index += 1;
+                    continue;
+                }
+                match row.kind {
+                    DiffLineKind::Header | DiffLineKind::Hunk => {
+                        body = body.child(diff_row(row, c));
+                        index += 1;
+                    }
+                    DiffLineKind::Context => {
+                        body = body.child(split_diff_row(Some(row), Some(row), c));
+                        index += 1;
+                    }
+                    DiffLineKind::Deleted | DiffLineKind::Added => {
+                        let start = index;
+                        while index < rows.len() && rows[index].kind == DiffLineKind::Deleted {
+                            index += 1;
+                        }
+                        let additions = index;
+                        while index < rows.len() && rows[index].kind == DiffLineKind::Added {
+                            index += 1;
+                        }
+                        let count = (additions - start).max(index - additions);
+                        for offset in 0..count {
+                            body = body.child(split_diff_row(
+                                rows.get(start + offset)
+                                    .copied()
+                                    .filter(|r| r.kind == DiffLineKind::Deleted),
+                                rows.get(additions + offset)
+                                    .copied()
+                                    .filter(|r| r.kind == DiffLineKind::Added),
+                                c,
+                            ));
+                        }
+                    }
+                }
             }
             body
         }
@@ -4022,7 +4119,7 @@ impl Shell {
                     FileComparison::Unstaged => "Unstaged diff · index → working tree",
                     FileComparison::Untracked => "Untracked file",
                 });
-        let diff_content = diff_body(&self.file_diff, c);
+        let diff_content = diff_body(&self.file_diff, self.diff_mode, c);
         page.child(
             text(
                 format!(
@@ -4081,7 +4178,46 @@ impl Shell {
                                 .border_b_1()
                                 .border_color(rgb(c.line))
                                 .child(text(diff_title, c.text, 12.).flex_1())
-                                .child(text("Unified", c.muted, 11.)),
+                                .child(
+                                    div()
+                                        .flex()
+                                        .rounded_sm()
+                                        .border_1()
+                                        .border_color(rgb(c.line))
+                                        .children([DiffMode::Unified, DiffMode::Split].map(
+                                            |mode| {
+                                                let selected = self.diff_mode == mode;
+                                                let entity = cx.entity();
+                                                div()
+                                                    .id(match mode {
+                                                        DiffMode::Unified => "diff-unified",
+                                                        DiffMode::Split => "diff-split",
+                                                    })
+                                                    .px_2()
+                                                    .py_1()
+                                                    .cursor_pointer()
+                                                    .bg(c.surface(if selected {
+                                                        c.nav_selected
+                                                    } else {
+                                                        c.panel
+                                                    }))
+                                                    .on_click(move |_, _, cx| {
+                                                        entity.update(cx, |shell, cx| {
+                                                            shell.diff_mode = mode;
+                                                            cx.notify();
+                                                        });
+                                                    })
+                                                    .child(text(
+                                                        match mode {
+                                                            DiffMode::Unified => "Unified",
+                                                            DiffMode::Split => "Split",
+                                                        },
+                                                        if selected { c.text } else { c.muted },
+                                                        11.,
+                                                    ))
+                                            },
+                                        )),
+                                ),
                         )
                         .child(conflict_notice)
                         .child(
@@ -5510,6 +5646,7 @@ fn main() {
                             picker_generation: 0,
                             selected_file: None,
                             file_diff: FileDiff::Empty,
+                            diff_mode: DiffMode::Unified,
                             diff_generation: 0,
                             commit_changes: CommitPathView::Empty,
                             commit_tree: CommitPathView::Empty,
