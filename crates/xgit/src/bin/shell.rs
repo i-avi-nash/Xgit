@@ -12,8 +12,8 @@ use gpui::{
 };
 use settings_search_input::SettingsSearchInput;
 use std::collections::HashSet;
-use std::path::PathBuf;
-use std::time::Duration;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 use ui_components::{
     branch_dropdown_trigger, branch_icon, branch_menu_row, dropdown_trigger_with_icon, flat_button,
     icon_button, menu_row, menu_section_label, primary_button,
@@ -995,6 +995,7 @@ struct Shell {
     commit_scroll: UniformListScrollHandle,
     repository_path: Option<PathBuf>,
     repository_status: RepositoryView,
+    activity: Vec<ActivityEntry>,
     status_generation: u64,
     local_branches: LocalBranchView,
     remotes: RemoteView,
@@ -1090,6 +1091,40 @@ enum RepositoryView {
         history: Result<Vec<HistoryEntry>, String>,
     },
     Error(String),
+}
+
+#[derive(Clone, Copy)]
+enum ActivityKind {
+    Opened,
+    Refreshed,
+    Silent,
+}
+
+struct ActivityEntry {
+    operation: &'static str,
+    repository: String,
+    recorded_at: Instant,
+}
+
+impl ActivityEntry {
+    fn age(&self) -> String {
+        let elapsed = self.recorded_at.elapsed();
+        if elapsed < Duration::from_secs(60) {
+            "Just now".into()
+        } else if elapsed < Duration::from_secs(60 * 60) {
+            let minutes = elapsed.as_secs() / 60;
+            format!(
+                "{minutes} minute{} ago",
+                if minutes == 1 { "" } else { "s" }
+            )
+        } else if elapsed < Duration::from_secs(24 * 60 * 60) {
+            let hours = elapsed.as_secs() / (60 * 60);
+            format!("{hours} hour{} ago", if hours == 1 { "" } else { "s" })
+        } else {
+            let days = elapsed.as_secs() / (24 * 60 * 60);
+            format!("{days} day{} ago", if days == 1 { "" } else { "s" })
+        }
+    }
 }
 
 fn text(value: impl Into<gpui::SharedString>, color: u32, size: f32) -> Div {
@@ -1828,7 +1863,24 @@ impl Shell {
         self.selected_commit = 0;
         self.selected_commit_id = None;
         self.route = Route::Workspace;
-        self.refresh_status(cx);
+        self.refresh_status(cx, ActivityKind::Opened);
+    }
+
+    fn record_activity(&mut self, operation: &'static str, repository: &Path) {
+        let name = repository
+            .file_name()
+            .filter(|name| !name.is_empty())
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| repository.to_string_lossy().into_owned());
+        self.activity.insert(
+            0,
+            ActivityEntry {
+                operation,
+                repository: name,
+                recorded_at: Instant::now(),
+            },
+        );
+        self.activity.truncate(100);
     }
 
     fn record_recent_repository(&mut self, path: PathBuf) {
@@ -2080,7 +2132,7 @@ impl Shell {
             0 => self.open_repository(cx),
             1 => {
                 self.palette_open = false;
-                self.refresh_status(cx);
+                self.refresh_status(cx, ActivityKind::Refreshed);
             }
             _ => {
                 if let Some((_, route)) = PALETTE_ROUTES.get(action - 2) {
@@ -2106,7 +2158,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         self.palette_open = false;
-        self.refresh_status(cx);
+        self.refresh_status(cx, ActivityKind::Refreshed);
     }
     fn workspace_route(&mut self, _: &WorkspaceRoute, _: &mut Window, cx: &mut Context<Self>) {
         self.route = Route::Workspace;
@@ -2127,7 +2179,7 @@ impl Shell {
         cx.notify();
     }
 
-    fn refresh_status(&mut self, cx: &mut Context<Self>) {
+    fn refresh_status(&mut self, cx: &mut Context<Self>, activity_kind: ActivityKind) {
         self.invalidate_commit_details();
         self.diff_generation = self.diff_generation.wrapping_add(1);
         self.selected_file = None;
@@ -2175,6 +2227,17 @@ impl Shell {
                 shell.repository_status = match result {
                     Ok((root, snapshot, history)) => {
                         shell.record_recent_repository(root.clone());
+                        if history.is_ok() {
+                            match activity_kind {
+                                ActivityKind::Opened => {
+                                    shell.record_activity("Opened", &root);
+                                }
+                                ActivityKind::Refreshed => {
+                                    shell.record_activity("Refreshed", &root);
+                                }
+                                ActivityKind::Silent => {}
+                            }
+                        }
                         let selected_index = match (&shell.selected_commit_id, &history) {
                             (Some(id), Ok(entries)) => entries
                                 .iter()
@@ -3106,7 +3169,7 @@ impl Shell {
                                                     shell.route = Route::Workspace;
                                                     shell.palette_open = false;
                                                     shell.header_menu = None;
-                                                    shell.refresh_status(cx);
+                                                    shell.refresh_status(cx, ActivityKind::Silent);
                                                 });
                                             }
                                         })
@@ -4076,7 +4139,9 @@ impl Shell {
                     .cursor_pointer()
                     .on_click(move |_, _, cx| {
                         if !refreshing {
-                            let _ = entity.update(cx, |shell, cx| shell.refresh_status(cx));
+                            let _ = entity.update(cx, |shell, cx| {
+                                shell.refresh_status(cx, ActivityKind::Refreshed)
+                            });
                         }
                     }),
                 ),
@@ -5213,8 +5278,72 @@ impl Shell {
         page.child(body)
     }
 
-    fn activity_route(&self) -> Div {
+    fn activity_route(&self, cx: &mut Context<Self>) -> Div {
         let c = self.colors();
+        let clear_entity = cx.entity();
+        let mut operations = div()
+            .id("activity-operations")
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .overflow_y_scroll();
+        for (index, entry) in self.activity.iter().enumerate() {
+            operations = operations.child(
+                div()
+                    .id(("activity-row", index))
+                    .min_h(px(42.))
+                    .px_3()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .border_b_1()
+                    .border_color(rgb(c.line))
+                    .child(sidebar_icon("◷", c.sage))
+                    .child(
+                        text(
+                            format!("{} repository {}", entry.operation, entry.repository),
+                            c.text,
+                            11.,
+                        )
+                        .flex_1()
+                        .min_w_0(),
+                    )
+                    .child(text(entry.age(), c.muted, 10.)),
+            );
+        }
+        let body = if self.activity.is_empty() {
+            div().flex_1().min_h_0().p_5().child(placeholder_card(
+                c,
+                "◷",
+                "No recent activity",
+                "Successful repository opens and refreshes will appear here.",
+            ))
+        } else {
+            div().flex_1().min_h_0().p_5().child(
+                div()
+                    .w_full()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .border_1()
+                    .border_color(rgb(c.line))
+                    .rounded_sm()
+                    .bg(c.surface(c.panel))
+                    .child(
+                        div()
+                            .h(px(36.))
+                            .px_3()
+                            .flex()
+                            .items_center()
+                            .border_b_1()
+                            .border_color(rgb(c.line))
+                            .child(text("Recent operations", c.text, 12.)),
+                    )
+                    .child(operations),
+            )
+        };
         div()
             .flex_1()
             .min_h_0()
@@ -5230,23 +5359,24 @@ impl Shell {
                     .border_b_1()
                     .border_color(rgb(c.line))
                     .child(text("Activity", c.text, 18.))
-                    .child(text("Clear · unavailable", c.muted, 11.)),
+                    .child(
+                        flat_button("Clear", c)
+                            .id("activity-clear")
+                            .h(px(28.))
+                            .when(!self.activity.is_empty(), |button| {
+                                button.cursor_pointer().on_click(move |_, _, cx| {
+                                    let _ = clear_entity.update(cx, |shell, cx| {
+                                        shell.activity.clear();
+                                        cx.notify();
+                                    });
+                                })
+                            })
+                            .when(self.activity.is_empty(), |button| {
+                                button.text_color(rgb(c.muted))
+                            }),
+                    ),
             )
-            .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .p_5()
-                    .flex()
-                    .flex_col()
-                    .gap_3()
-                    .child(placeholder_card(
-                        c,
-                        "◷",
-                        "No recent activity",
-                        "Local Git operations will appear here as they become available.",
-                    )),
-            )
+            .child(body)
     }
 
     fn settings(&self, cx: &mut Context<Self>) -> Div {
@@ -5669,7 +5799,7 @@ impl Render for Shell {
                         Route::Tags => self.reference_route(Route::Tags),
                         Route::Stashes => self.reference_route(Route::Stashes),
                         Route::Worktrees => self.reference_route(Route::Worktrees),
-                        Route::Activity => self.activity_route(),
+                        Route::Activity => self.activity_route(cx),
                         Route::Conflicts => self.conflicts_route(cx),
                         Route::Settings => self.settings(cx),
                     }),
@@ -5880,6 +6010,7 @@ fn main() {
                             commit_scroll: UniformListScrollHandle::new(),
                             repository_path,
                             repository_status: RepositoryView::NoRepository,
+                            activity: Vec::new(),
                             status_generation: 0,
                             local_branches: LocalBranchView::Empty,
                             remotes: RemoteView::Empty,
@@ -5900,7 +6031,7 @@ fn main() {
                             conflict_preview_generation: 0,
                             conflict_preview: ConflictPreviewState::Empty,
                         };
-                        shell.refresh_status(cx);
+                        shell.refresh_status(cx, ActivityKind::Opened);
                         shell
                     })
                 },
