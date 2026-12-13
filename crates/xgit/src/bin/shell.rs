@@ -961,6 +961,9 @@ struct Shell {
     settings_section: SettingsSection,
     settings_search: gpui::Entity<SettingsSearchInput>,
     _settings_search_subscription: gpui::Subscription,
+    commit_summary: gpui::Entity<SettingsSearchInput>,
+    commit_description: gpui::Entity<SettingsSearchInput>,
+    commit_amend: bool,
     detail_tab: DetailTab,
     selected_commit: usize,
     selected_commit_id: Option<String>,
@@ -3799,24 +3802,57 @@ impl Shell {
                     .border_color(rgb(c.button_border))
                     .rounded_sm()
                     .bg(c.surface(c.button_bg))
-                    .child(text("Commit summary", c.muted, 11.)),
+                    .child(self.commit_summary.clone()),
             )
             .child(
                 div()
                     .h(px(46.))
                     .px_3()
-                    .py_2()
+                    .py_1()
+                    .overflow_hidden()
                     .border_1()
                     .border_color(rgb(c.button_border))
                     .rounded_sm()
                     .bg(c.surface(c.button_bg))
-                    .child(text("Description (optional)", c.muted, 11.)),
+                    .child(self.commit_description.clone()),
             )
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .child(text("□  Amend", c.muted, 11.))
+                    .child(
+                        div()
+                            .id("commit-amend")
+                            .flex()
+                            .items_center()
+                            .gap_1()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|shell, _, _, cx| {
+                                shell.commit_amend = !shell.commit_amend;
+                                cx.notify();
+                            }))
+                            .child(
+                                div()
+                                    .size(px(13.))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .border_1()
+                                    .border_color(rgb(c.button_border))
+                                    .rounded_sm()
+                                    .bg(c.surface(if self.commit_amend {
+                                        c.sage
+                                    } else {
+                                        c.button_bg
+                                    }))
+                                    .child(text(
+                                        if self.commit_amend { "✓" } else { "" },
+                                        c.text,
+                                        10.,
+                                    )),
+                            )
+                            .child(text("Amend", c.muted, 11.)),
+                    )
                     .child(div().flex_1())
                     .child(text(
                         format!("{staged_count} staged · commit actions in a later phase"),
@@ -5244,6 +5280,17 @@ fn main() {
             KeyBinding::new("ctrl-2", ChangesRoute, None),
             KeyBinding::new("ctrl-3", SettingsRoute, None),
             KeyBinding::new(
+                "enter",
+                settings_search_input::Newline,
+                Some("SettingsSearchInput"),
+            ),
+            KeyBinding::new("up", settings_search_input::Up, Some("SettingsSearchInput")),
+            KeyBinding::new(
+                "down",
+                settings_search_input::Down,
+                Some("SettingsSearchInput"),
+            ),
+            KeyBinding::new(
                 "backspace",
                 settings_search_input::Backspace,
                 Some("SettingsSearchInput"),
@@ -5317,6 +5364,11 @@ fn main() {
                         let settings_search = cx.new(SettingsSearchInput::new);
                         let settings_search_subscription =
                             cx.observe(&settings_search, |_, _, cx| cx.notify());
+                        let commit_summary = cx.new(|cx| {
+                            SettingsSearchInput::with_placeholder(cx, "Summary (required)")
+                        });
+                        let commit_description = cx
+                            .new(|cx| SettingsSearchInput::multiline(cx, "Description (optional)"));
                         let mut shell = Shell {
                             focus: cx.focus_handle(),
                             palette_open: false,
@@ -5331,6 +5383,9 @@ fn main() {
                             settings_section: SettingsSection::Appearance,
                             settings_search,
                             _settings_search_subscription: settings_search_subscription,
+                            commit_summary,
+                            commit_description,
+                            commit_amend: false,
                             detail_tab: DetailTab::Commit,
                             selected_commit: 0,
                             selected_commit_id: None,
