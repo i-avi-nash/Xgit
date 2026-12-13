@@ -2303,6 +2303,28 @@ impl Shell {
     fn nav(&self, title: &'static str, route: Route, cx: &mut Context<Self>) -> impl IntoElement {
         let c = self.colors();
         let selected = self.route == route;
+        let changes_count = if route == Route::Changes {
+            match &self.repository_status {
+                RepositoryView::Ready { snapshot, .. } => Some(
+                    snapshot
+                        .entries
+                        .iter()
+                        .map(|entry| match entry {
+                            StatusEntry::Changed { change, .. }
+                            | StatusEntry::RenamedOrCopied { change, .. } => {
+                                usize::from(change.index != b'.')
+                                    + usize::from(change.worktree != b'.')
+                            }
+                            StatusEntry::Untracked { .. } => 1,
+                            StatusEntry::Unmerged { .. } | StatusEntry::Ignored { .. } => 0,
+                        })
+                        .sum::<usize>(),
+                ),
+                _ => None,
+            }
+        } else {
+            None
+        };
         let entity = cx.entity();
         div()
             .id(title)
@@ -2340,6 +2362,19 @@ impl Shell {
                 if selected { c.text } else { c.muted },
             ))
             .child(text(title, if selected { c.text } else { c.muted }, 12.))
+            .when_some(changes_count, |row, count| {
+                row.child(div().flex_1()).child(
+                    div()
+                        .px_2()
+                        .h(px(18.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded_sm()
+                        .bg(c.surface(c.sage))
+                        .child(text(count.to_string(), c.text, 10.)),
+                )
+            })
     }
     fn sidebar_reference_data(
         &self,
