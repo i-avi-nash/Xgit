@@ -60,7 +60,6 @@ struct ThemeColors {
     text: u32,
     muted: u32,
     sage: u32,
-    branch_accent: u32,
     button_border: u32,
     button_bg: u32,
     graph_line: u32,
@@ -95,7 +94,6 @@ impl ThemeColors {
         text: 0xe7eae5,
         muted: 0xa8b0a9,
         sage: 0x91b889,
-        branch_accent: 0xb790d4,
         button_border: 0x535b54,
         button_bg: 0x252827,
         graph_line: 0x82a77d,
@@ -129,7 +127,6 @@ impl ThemeColors {
         text: 0x26332a,
         muted: 0x526257,
         sage: 0x355f3a,
-        branch_accent: 0x704087,
         button_border: 0xadbcae,
         button_bg: 0xf3f6f0,
         graph_line: 0x4d7850,
@@ -2785,26 +2782,22 @@ impl Shell {
                         });
                     })
                     .child(if route == Route::Branches || nested {
-                        branch_icon(if current { c.branch_accent } else { c.muted })
+                        branch_icon(if current { c.sage } else { c.muted })
                     } else if current {
                         sidebar_icon("●", c.sage)
                     } else {
                         sidebar_icon(route.icon(), c.muted)
                     })
                     .child(
-                        text(
-                            item.label,
-                            if current { c.branch_accent } else { c.text },
-                            11.,
-                        )
-                        .font_weight(if current {
-                            FontWeight::BOLD
-                        } else {
-                            FontWeight::NORMAL
-                        })
-                        .flex_1()
-                        .min_w_0()
-                        .truncate(),
+                        text(item.label, if current { c.sage } else { c.text }, 11.)
+                            .font_weight(if current {
+                                FontWeight::BOLD
+                            } else {
+                                FontWeight::NORMAL
+                            })
+                            .flex_1()
+                            .min_w_0()
+                            .truncate(),
                     ),
             );
         }
@@ -3187,7 +3180,7 @@ impl Shell {
                     .child(unavailable_control("Push"))
                     .child(div().flex_1())
                     .child(
-                        flat_button("⌕  Search / commands  Ctrl+P", c)
+                        flat_button("⌕  Search / commands  Ctrl+K", c)
                             .w(px(196.))
                             .id("search-commands")
                             .cursor_pointer()
@@ -4551,7 +4544,7 @@ impl Shell {
                                                         .items_center()
                                                         .gap_2()
                                                         .child(branch_icon(if branch.current {
-                                                            c.branch_accent
+                                                            c.sage
                                                         } else {
                                                             c.muted
                                                         }))
@@ -4559,7 +4552,7 @@ impl Shell {
                                                             text(
                                                                 branch.name.clone(),
                                                                 if branch.current {
-                                                                    c.branch_accent
+                                                                    c.sage
                                                                 } else {
                                                                     c.text
                                                                 },
@@ -5331,7 +5324,7 @@ impl Shell {
                 .gap_3()
                 .child(card(
                     "Repository and commands",
-                    "Open repository  Ctrl+O    ·    Refresh  Ctrl+R    ·    Command palette  Ctrl+P",
+                    "Open repository  Ctrl+O    ·    Refresh  Ctrl+R    ·    Command palette  Ctrl+K",
                     note("In the command palette: Up/Down selects, Enter runs, Esc closes."),
                 ))
                 .child(card(
@@ -5662,7 +5655,7 @@ fn main() {
             WindowAppearance::Light | WindowAppearance::VibrantLight
         );
         cx.bind_keys([
-            KeyBinding::new("ctrl-p", OpenPalette, None),
+            KeyBinding::new("ctrl-k", OpenPalette, None),
             KeyBinding::new("escape", ClosePalette, Some("CommandPalette")),
             KeyBinding::new("down", PaletteNext, Some("CommandPalette")),
             KeyBinding::new("up", PalettePrevious, Some("CommandPalette")),

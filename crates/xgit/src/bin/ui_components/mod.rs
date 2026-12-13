@@ -165,9 +165,9 @@ pub(super) fn branch_menu_row(
                 .flex()
                 .items_center()
                 .gap_2()
-                .child(branch_icon(if current { c.branch_accent } else { c.muted }))
+                .child(branch_icon(if current { c.sage } else { c.muted }))
                 .child(
-                    text(label, if current { c.branch_accent } else { c.text }, 11.).font_weight(
+                    text(label, if current { c.sage } else { c.text }, 11.).font_weight(
                         if current {
                             gpui::FontWeight::BOLD
                         } else {
