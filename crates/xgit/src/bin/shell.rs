@@ -1823,6 +1823,23 @@ impl Shell {
         cx.notify();
     }
 
+    fn open_repository_path(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        self.repository_path = Some(path);
+        self.selected_commit = 0;
+        self.selected_commit_id = None;
+        self.route = Route::Workspace;
+        self.refresh_status(cx);
+    }
+
+    fn record_recent_repository(&mut self, path: PathBuf) {
+        let was_first = self.settings.recent_repositories.first() == Some(&path);
+        if was_first {
+            return;
+        }
+        self.settings.remember_repository(path);
+        self.save_settings();
+    }
+
     fn open_repository(&mut self, cx: &mut Context<Self>) {
         self.palette_open = false;
         self.header_menu = None;
@@ -1843,11 +1860,7 @@ impl Shell {
                 match selection {
                     Ok(Ok(Some(paths))) => {
                         if let Some(path) = paths.into_iter().next() {
-                            shell.repository_path = Some(path);
-                            shell.selected_commit = 0;
-                            shell.selected_commit_id = None;
-                            shell.route = Route::Workspace;
-                            shell.refresh_status(cx);
+                            shell.open_repository_path(path, cx);
                         }
                     }
                     Ok(Ok(None)) => {}
@@ -2161,6 +2174,7 @@ impl Shell {
                 }
                 shell.repository_status = match result {
                     Ok((root, snapshot, history)) => {
+                        shell.record_recent_repository(root.clone());
                         let selected_index = match (&shell.selected_commit_id, &history) {
                             (Some(id), Ok(entries)) => entries
                                 .iter()
@@ -3542,6 +3556,91 @@ impl Shell {
     fn welcome(&self, cx: &mut Context<Self>) -> Div {
         let c = self.colors();
         let entity = cx.entity();
+        let mut recent_rows = div()
+            .id("welcome-recent-repositories")
+            .w_full()
+            .max_h(px(220.))
+            .flex()
+            .flex_col()
+            .gap_1()
+            .overflow_y_scroll();
+        for (index, path) in self
+            .settings
+            .recent_repositories
+            .iter()
+            .cloned()
+            .enumerate()
+        {
+            let open_entity = cx.entity();
+            let name = path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_else(|| path.display().to_string());
+            let display_path = path.display().to_string();
+            let unavailable = self.repository_path.as_ref() == Some(&path)
+                && matches!(self.repository_status, RepositoryView::Error(_));
+            let location = if unavailable {
+                format!("Unavailable · {display_path}")
+            } else {
+                display_path
+            };
+            recent_rows = recent_rows.child(
+                div()
+                    .id(("welcome-recent-repository", index))
+                    .w_full()
+                    .h(px(if c.density == Density::Compact {
+                        42.
+                    } else {
+                        50.
+                    }))
+                    .px_2()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .rounded_sm()
+                    .cursor_pointer()
+                    .hover(move |style| style.bg(c.surface(c.nav_hover)))
+                    .on_click(move |_, _, cx| {
+                        let path = path.clone();
+                        let _ = open_entity.update(cx, |shell, cx| {
+                            shell.open_repository_path(path, cx);
+                        });
+                    })
+                    .child(sidebar_icon("▤", c.muted))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .flex_1()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(
+                                text(name, c.text, 11.)
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .truncate(),
+                            )
+                            .child(
+                                text(
+                                    location,
+                                    if unavailable {
+                                        c.diff_deleted_text
+                                    } else {
+                                        c.muted
+                                    },
+                                    10.,
+                                )
+                                .truncate(),
+                            ),
+                    ),
+            );
+        }
+        if self.settings.recent_repositories.is_empty() {
+            recent_rows = recent_rows.child(text(
+                "No recent repositories yet. Open a repository and it will appear here.",
+                c.muted,
+                11.,
+            ));
+        }
         let (title, detail) = match &self.repository_status {
             RepositoryView::Error(message) => {
                 ("Repository unavailable".to_string(), message.clone())
@@ -3617,11 +3716,10 @@ impl Shell {
                             ),
                     )
                     .child(div().h(px(1.)).w_full().bg(rgb(c.line)))
-                    .child(text(
-                        "Recent repositories are not saved in this preview.",
-                        c.muted,
-                        11.,
-                    )),
+                    .child(
+                        text("Recent repositories", c.text, 12.).font_weight(FontWeight::SEMIBOLD),
+                    )
+                    .child(recent_rows),
             )
     }
     fn all_commits(&self, cx: &mut Context<Self>) -> Div {

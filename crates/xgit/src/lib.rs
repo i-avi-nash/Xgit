@@ -938,7 +938,8 @@ pub mod settings {
     };
 
     static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
-    const VERSION: u32 = 2;
+    const VERSION: u32 = 3;
+    pub const MAX_RECENT_REPOSITORIES: usize = 10;
 
     #[derive(Clone, Copy, Debug, Eq, PartialEq)]
     pub enum Density {
@@ -966,6 +967,20 @@ pub mod settings {
         pub theme: Theme,
         pub density: Density,
         pub window: WindowBounds,
+        pub recent_repositories: Vec<PathBuf>,
+    }
+
+    impl AppSettings {
+        pub fn remember_repository(&mut self, path: impl Into<PathBuf>) {
+            let path = path.into();
+            if path.as_os_str().is_empty() {
+                return;
+            }
+            self.recent_repositories
+                .retain(|existing| existing != &path);
+            self.recent_repositories.insert(0, path);
+            self.recent_repositories.truncate(MAX_RECENT_REPOSITORIES);
+        }
     }
 
     impl Default for AppSettings {
@@ -979,6 +994,7 @@ pub mod settings {
                     width: 1280,
                     height: 800,
                 },
+                recent_repositories: Vec::new(),
             }
         }
     }
@@ -1068,10 +1084,93 @@ pub mod settings {
             Density::Compact => "compact",
             Density::Comfortable => "comfortable",
         };
-        format!(
+        let mut encoded = format!(
             "version={VERSION}\ntheme={theme}\ndensity={density}\nwindow={},{},{},{}\n",
             settings.window.x, settings.window.y, settings.window.width, settings.window.height
-        )
+        );
+        let mut written = Vec::new();
+        for path in &settings.recent_repositories {
+            if written.len() == MAX_RECENT_REPOSITORIES {
+                break;
+            }
+            if written.contains(path) {
+                continue;
+            }
+            if !path.as_os_str().is_empty() {
+                encoded.push_str("recent_repository=");
+                encode_path(path, &mut encoded);
+                encoded.push('\n');
+                written.push(path.clone());
+            }
+        }
+        encoded
+    }
+
+    fn encode_path(path: &Path, output: &mut String) {
+        use std::fmt::Write;
+        if let Some(value) = path.to_str() {
+            output.push_str("U:");
+            for byte in value.as_bytes() {
+                write!(output, "{byte:02X}").unwrap();
+            }
+        } else {
+            #[cfg(windows)]
+            {
+                use std::os::windows::ffi::OsStrExt;
+                output.push_str("W:");
+                for unit in path.as_os_str().encode_wide() {
+                    write!(output, "{unit:04X}").unwrap();
+                }
+            }
+            #[cfg(not(windows))]
+            {
+                use std::os::unix::ffi::OsStrExt;
+                output.push_str("B:");
+                for byte in path.as_os_str().as_bytes() {
+                    write!(output, "{byte:02X}").unwrap();
+                }
+            }
+        }
+    }
+
+    fn decode_path(value: &str) -> Result<PathBuf, ()> {
+        let (kind, hex) = value.split_once(':').unwrap_or(("U", value));
+        let width = if kind == "W" { 4 } else { 2 };
+        if hex.is_empty() || hex.len() % width != 0 {
+            return Err(());
+        }
+        let units = hex
+            .as_bytes()
+            .chunks_exact(width)
+            .map(|chunk| {
+                let digits = std::str::from_utf8(chunk).map_err(|_| ())?;
+                u16::from_str_radix(digits, 16).map_err(|_| ())
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        match kind {
+            "U" => {
+                let bytes = units
+                    .into_iter()
+                    .map(|unit| u8::try_from(unit).map_err(|_| ()))
+                    .collect::<Result<Vec<_>, _>>()?;
+                Ok(PathBuf::from(String::from_utf8(bytes).map_err(|_| ())?))
+            }
+            #[cfg(windows)]
+            "W" => {
+                use std::os::windows::ffi::OsStringExt;
+                Ok(std::ffi::OsString::from_wide(&units).into())
+            }
+            #[cfg(not(windows))]
+            "B" => {
+                use std::os::unix::ffi::OsStringExt;
+                let bytes = units
+                    .into_iter()
+                    .map(|unit| u8::try_from(unit).map_err(|_| ()))
+                    .collect::<Result<Vec<_>, _>>()?;
+                Ok(std::ffi::OsString::from_vec(bytes).into())
+            }
+            _ => Err(()),
+        }
     }
 
     fn decode(text: &str) -> Result<AppSettings, ()> {
@@ -1079,6 +1178,7 @@ pub mod settings {
         let mut theme = None;
         let mut density = None;
         let mut window = None;
+        let mut recent_repositories = Vec::new();
         for line in text.lines() {
             let (key, value) = line.split_once('=').ok_or(())?;
             match key {
@@ -1110,10 +1210,22 @@ pub mod settings {
                         height: values[3].parse().map_err(|_| ())?,
                     });
                 }
+                "recent_repository" => {
+                    if recent_repositories.len() == MAX_RECENT_REPOSITORIES {
+                        return Err(());
+                    }
+                    let path = decode_path(value)?;
+                    if path.as_os_str().is_empty() || recent_repositories.contains(&path) {
+                        return Err(());
+                    }
+                    recent_repositories.push(path);
+                }
                 _ => return Err(()),
             }
         }
-        if !matches!(version, Some(1 | VERSION)) {
+        if !matches!(version, Some(1..=VERSION))
+            || (version != Some(VERSION) && !recent_repositories.is_empty())
+        {
             return Err(());
         }
         let settings = AppSettings {
@@ -1127,6 +1239,7 @@ pub mod settings {
                 density.ok_or(())?
             },
             window: window.ok_or(())?,
+            recent_repositories,
         };
         if settings.window.width == 0 || settings.window.height == 0 {
             return Err(());
@@ -1547,17 +1660,110 @@ mod tests {
                 width: 1440,
                 height: 900,
             },
+            recent_repositories: vec![PathBuf::from("C:\\répos\\a=b")],
         };
         store.save(&expected).unwrap();
+        let saved = std::fs::read_to_string(&path).unwrap();
+        assert!(saved.starts_with("version=3\n"));
+        assert!(!saved.contains("répos"));
         assert_eq!(store.load().unwrap().settings, expected);
         std::fs::write(&path, "version=1\ntheme=dark\nwindow=-20,40,1440,900\n").unwrap();
         let migrated = store.load().unwrap();
         assert!(!migrated.recovered_from_invalid_file);
         assert_eq!(migrated.settings.density, settings::Density::Compact);
+        assert!(migrated.settings.recent_repositories.is_empty());
+        std::fs::write(
+            &path,
+            "version=2\ntheme=dark\ndensity=comfortable\nwindow=-20,40,1440,900\n",
+        )
+        .unwrap();
+        let migrated = store.load().unwrap();
+        assert!(!migrated.recovered_from_invalid_file);
+        assert_eq!(migrated.settings.density, settings::Density::Comfortable);
+        assert!(migrated.settings.recent_repositories.is_empty());
         std::fs::write(&path, "broken").unwrap();
         let recovered = store.load().unwrap();
         assert!(recovered.recovered_from_invalid_file);
         assert_eq!(recovered.settings, settings::AppSettings::default());
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn recent_repositories_are_newest_first_and_bounded() {
+        let mut settings = settings::AppSettings::default();
+        for index in 0..12 {
+            settings.remember_repository(format!("C:\\repo-{index}"));
+        }
+        assert_eq!(
+            settings.recent_repositories.len(),
+            settings::MAX_RECENT_REPOSITORIES
+        );
+        assert_eq!(
+            settings.recent_repositories[0],
+            PathBuf::from("C:\\repo-11")
+        );
+        settings.remember_repository("C:\\repo-5");
+        assert_eq!(settings.recent_repositories[0], PathBuf::from("C:\\repo-5"));
+        assert_eq!(
+            settings.recent_repositories.len(),
+            settings::MAX_RECENT_REPOSITORIES
+        );
+        settings.remember_repository("");
+        assert_eq!(
+            settings.recent_repositories.len(),
+            settings::MAX_RECENT_REPOSITORIES
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn recent_repository_preserves_windows_os_string_code_units() {
+        use std::os::windows::ffi::{OsStrExt, OsStringExt};
+
+        let path = std::env::temp_dir().join(format!("xgit-settings-wide-{}", std::process::id()));
+        let store = settings::SettingsStore::new(&path);
+        let wide = [b'C' as u16, b':' as u16, b'\\' as u16, 0xD800, b'=' as u16];
+        let repository = PathBuf::from(std::ffi::OsString::from_wide(&wide));
+        assert!(repository.to_str().is_none());
+        let mut expected = settings::AppSettings::default();
+        expected.remember_repository(repository.clone());
+        store.save(&expected).unwrap();
+        assert!(std::fs::read_to_string(&path)
+            .unwrap()
+            .contains("recent_repository=W:"));
+        let loaded = store.load().unwrap();
+        assert!(!loaded.recovered_from_invalid_file);
+        assert_eq!(
+            loaded.settings.recent_repositories[0]
+                .as_os_str()
+                .encode_wide()
+                .collect::<Vec<_>>(),
+            wide
+        );
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn invalid_recent_repository_entries_recover_to_defaults() {
+        let path =
+            std::env::temp_dir().join(format!("xgit-settings-invalid-{}", std::process::id()));
+        let store = settings::SettingsStore::new(&path);
+        let base = "version=3\ntheme=dark\ndensity=compact\nwindow=0,0,800,600\n";
+        for entries in [
+            "recent_repository=ZZ\n".to_string(),
+            "recent_repository=FF\n".to_string(),
+            "recent_repository=41\nrecent_repository=41\n".to_string(),
+            "recent_repository=41\n".repeat(11),
+        ] {
+            std::fs::write(&path, format!("{base}{entries}")).unwrap();
+            assert!(store.load().unwrap().recovered_from_invalid_file);
+        }
+        std::fs::write(
+            &path,
+            base.replace("version=3", "version=2") + "recent_repository=41\n",
+        )
+        .unwrap();
+        assert!(store.load().unwrap().recovered_from_invalid_file);
         std::fs::remove_file(path).unwrap();
     }
 }
