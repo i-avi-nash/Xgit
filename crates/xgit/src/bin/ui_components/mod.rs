@@ -6,11 +6,26 @@
 use gpui::{canvas, div, point, prelude::*, px, rgb, Div, PathBuilder};
 
 use super::{text, ThemeColors};
+use xgit::settings::Density;
+
+fn button_height(density: Density) -> f32 {
+    match density {
+        Density::Compact => 28.,
+        Density::Comfortable => 36.,
+    }
+}
+
+fn menu_row_height(density: Density) -> f32 {
+    match density {
+        Density::Compact => 27.,
+        Density::Comfortable => 35.,
+    }
+}
 
 /// Button A: a flat, lightly translucent fill with a thin border.
 pub(super) fn flat_button(label: impl Into<gpui::SharedString>, c: ThemeColors) -> Div {
     div()
-        .h(px(28.))
+        .h(px(button_height(c.density)))
         .px_3()
         .flex()
         .items_center()
@@ -26,7 +41,7 @@ pub(super) fn flat_button(label: impl Into<gpui::SharedString>, c: ThemeColors) 
 /// The sage action variant of Button A.
 pub(super) fn primary_button(label: impl Into<gpui::SharedString>, c: ThemeColors) -> Div {
     div()
-        .h(px(28.))
+        .h(px(button_height(c.density)))
         .px_3()
         .flex()
         .items_center()
@@ -42,8 +57,8 @@ pub(super) fn primary_button(label: impl Into<gpui::SharedString>, c: ThemeColor
 /// A square button whose glyph stays centered on both axes.
 pub(super) fn icon_button(icon: impl Into<gpui::SharedString>, c: ThemeColors) -> Div {
     div()
-        .w(px(28.))
-        .h(px(28.))
+        .w(px(button_height(c.density)))
+        .h(px(button_height(c.density)))
         .flex()
         .items_center()
         .justify_center()
@@ -57,45 +72,50 @@ pub(super) fn icon_button(icon: impl Into<gpui::SharedString>, c: ThemeColors) -
 
 /// Draws the outlined Git branch mark used by the approved navigation design.
 pub(super) fn branch_icon(color: u32) -> Div {
-    div().w(px(16.)).h(px(16.)).child(
+    const SCALE: f32 = 14. / 16.;
+    let coord = |value: f32| px(value * SCALE);
+
+    div().w(px(14.)).h(px(14.)).child(
         canvas(
             |_, _, _| (),
             move |bounds, _, window, _| {
                 let origin = bounds.origin;
-                let mut path = PathBuilder::stroke(px(1.35));
+                // The approved SVG uses a 16-unit viewBox displayed at 14px.
+                // Scale its geometry and stroke together to preserve that weight.
+                let mut path = PathBuilder::stroke(px(1.4 * SCALE));
 
                 // Match the approved mark: one continuous trunk and a side branch
                 // entering it from the upper-right node.
-                path.move_to(point(origin.x + px(4.), origin.y + px(4.5)));
-                path.line_to(point(origin.x + px(4.), origin.y + px(11.5)));
+                path.move_to(point(origin.x + coord(4.), origin.y + coord(4.5)));
+                path.line_to(point(origin.x + coord(4.), origin.y + coord(11.5)));
 
-                path.move_to(point(origin.x + px(12.), origin.y + px(5.5)));
-                path.line_to(point(origin.x + px(12.), origin.y + px(7.7)));
+                path.move_to(point(origin.x + coord(12.), origin.y + coord(5.5)));
+                path.line_to(point(origin.x + coord(12.), origin.y + coord(7.7)));
                 path.cubic_bezier_to(
-                    point(origin.x + px(12.), origin.y + px(9.9)),
-                    point(origin.x + px(10.5), origin.y + px(11.)),
-                    point(origin.x + px(8.), origin.y + px(11.)),
+                    point(origin.x + coord(12.), origin.y + coord(9.9)),
+                    point(origin.x + coord(10.5), origin.y + coord(11.)),
+                    point(origin.x + coord(8.), origin.y + coord(11.)),
                 );
-                path.line_to(point(origin.x + px(4.), origin.y + px(11.)));
+                path.line_to(point(origin.x + coord(4.), origin.y + coord(11.)));
 
                 // Hollow endpoints, drawn as two arcs each for crisp small circles.
                 for (x, y) in [(4., 3.), (4., 13.), (12., 4.)] {
-                    let center = point(origin.x + px(x), origin.y + px(y));
-                    let radius = point(px(1.5), px(1.5));
-                    path.move_to(point(center.x + px(1.5), center.y));
+                    let center = point(origin.x + coord(x), origin.y + coord(y));
+                    let radius = point(coord(1.5), coord(1.5));
+                    path.move_to(point(center.x + coord(1.5), center.y));
                     path.arc_to(
                         radius,
                         px(0.),
                         false,
                         true,
-                        point(center.x - px(1.5), center.y),
+                        point(center.x - coord(1.5), center.y),
                     );
                     path.arc_to(
                         radius,
                         px(0.),
                         false,
                         true,
-                        point(center.x + px(1.5), center.y),
+                        point(center.x + coord(1.5), center.y),
                     );
                 }
 
@@ -104,14 +124,14 @@ pub(super) fn branch_icon(color: u32) -> Div {
                 }
             },
         )
-        .w(px(16.))
-        .h(px(16.)),
+        .w(px(14.))
+        .h(px(14.)),
     )
 }
 
 pub(super) fn branch_dropdown_trigger(label: impl Into<gpui::SharedString>, c: ThemeColors) -> Div {
     div()
-        .h(px(28.))
+        .h(px(button_height(c.density)))
         .px_3()
         .flex()
         .items_center()
@@ -133,11 +153,11 @@ pub(super) fn branch_menu_row(
 ) -> Div {
     div()
         .w_full()
-        .h(px(27.))
+        .h(px(menu_row_height(c.density)))
         .px_3()
         .flex()
         .items_center()
-        .justify_between()
+        .justify_start()
         .rounded_sm()
         .bg(c.surface(if current { c.nav_selected } else { c.panel }))
         .child(
@@ -145,14 +165,17 @@ pub(super) fn branch_menu_row(
                 .flex()
                 .items_center()
                 .gap_2()
-                .child(branch_icon(if current { c.sage } else { c.muted }))
-                .child(text(label, c.text, 11.)),
+                .child(branch_icon(if current { c.branch_accent } else { c.muted }))
+                .child(
+                    text(label, if current { c.branch_accent } else { c.text }, 11.).font_weight(
+                        if current {
+                            gpui::FontWeight::BOLD
+                        } else {
+                            gpui::FontWeight::NORMAL
+                        },
+                    ),
+                ),
         )
-        .child(if current {
-            text("✓", c.sage, 11.)
-        } else {
-            div()
-        })
 }
 
 fn down_chevron(c: ThemeColors) -> impl IntoElement {
@@ -179,7 +202,7 @@ pub(super) fn dropdown_trigger_with_icon(
     c: ThemeColors,
 ) -> Div {
     div()
-        .h(px(28.))
+        .h(px(button_height(c.density)))
         .px_3()
         .flex()
         .items_center()
@@ -198,7 +221,7 @@ pub(super) fn dropdown_trigger_with_icon(
 pub(super) fn menu_row(label: impl Into<gpui::SharedString>, c: ThemeColors) -> Div {
     div()
         .w_full()
-        .h(px(27.))
+        .h(px(menu_row_height(c.density)))
         .px_3()
         .flex()
         .items_center()

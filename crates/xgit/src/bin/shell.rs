@@ -22,7 +22,7 @@ use xgit::{
     git_backend::{GitCommand, GitProcessService},
     phase00_backend::{GitCli, HistoryEntry},
     repo_service::{RepositoryDiscoveryService, RepositoryStatusService},
-    settings::{AppSettings, SettingsStore, Theme, WindowBounds as SavedBounds},
+    settings::{AppSettings, Density, SettingsStore, Theme, WindowBounds as SavedBounds},
     status::{StatusEntry, StatusSnapshot},
 };
 
@@ -48,6 +48,7 @@ actions!(
 
 #[derive(Clone, Copy)]
 struct ThemeColors {
+    density: Density,
     // Keep the outer tint strong enough for readable text over either desktop theme.
     // Interior fills retain translucency so the native acrylic remains visible.
     root_alpha: u8,
@@ -59,6 +60,7 @@ struct ThemeColors {
     text: u32,
     muted: u32,
     sage: u32,
+    branch_accent: u32,
     button_border: u32,
     button_bg: u32,
     graph_line: u32,
@@ -83,6 +85,7 @@ struct ThemeColors {
 
 impl ThemeColors {
     const DARK: Self = Self {
+        density: Density::Compact,
         root_alpha: 220,
         surface_alpha: 190,
         interactive_alpha: 180,
@@ -92,6 +95,7 @@ impl ThemeColors {
         text: 0xe7eae5,
         muted: 0xa8b0a9,
         sage: 0x91b889,
+        branch_accent: 0xb790d4,
         button_border: 0x535b54,
         button_bg: 0x252827,
         graph_line: 0x82a77d,
@@ -115,6 +119,7 @@ impl ThemeColors {
     };
 
     const LIGHT: Self = Self {
+        density: Density::Compact,
         root_alpha: 232,
         surface_alpha: 205,
         interactive_alpha: 195,
@@ -124,6 +129,7 @@ impl ThemeColors {
         text: 0x26332a,
         muted: 0x526257,
         sage: 0x355f3a,
+        branch_accent: 0x704087,
         button_border: 0xadbcae,
         button_bg: 0xf3f6f0,
         graph_line: 0x4d7850,
@@ -212,7 +218,7 @@ impl Route {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SettingsSection {
     Appearance,
     General,
@@ -256,6 +262,22 @@ impl SettingsSection {
             Self::Keyboard => "Keyboard",
             Self::Advanced => "Advanced",
         }
+    }
+
+    fn search_keywords(self) -> &'static str {
+        match self {
+            Self::Appearance => "theme density font whitespace",
+            Self::General => "startup repository discard",
+            Self::Git => "identity branch executable fetch",
+            Self::Accounts => "github credentials",
+            Self::Diff => "layout context whitespace",
+            Self::Keyboard => "shortcut command",
+            Self::Advanced => "diagnostics logs",
+        }
+    }
+
+    fn matches_search(self, query: &str) -> bool {
+        self.title().to_lowercase().contains(query) || self.search_keywords().contains(query)
     }
 }
 
@@ -1369,6 +1391,31 @@ mod shell_tests {
     use super::*;
 
     #[test]
+    fn settings_search_matches_titles_and_keywords() {
+        for (query, expected) in [
+            ("appearance", vec![SettingsSection::Appearance]),
+            ("theme", vec![SettingsSection::Appearance]),
+            ("repository", vec![SettingsSection::General]),
+            ("fetch", vec![SettingsSection::Git]),
+            ("github", vec![SettingsSection::Accounts]),
+            (
+                "whitespace",
+                vec![SettingsSection::Appearance, SettingsSection::Diff],
+            ),
+            ("shortcut", vec![SettingsSection::Keyboard]),
+            ("logs", vec![SettingsSection::Advanced]),
+            ("missing", vec![]),
+        ] {
+            let matches: Vec<_> = SettingsSection::ALL
+                .into_iter()
+                .filter(|section| section.matches_search(query))
+                .collect();
+            assert_eq!(matches, expected, "query: {query}");
+        }
+        assert!(SettingsSection::Appearance.matches_search(""));
+    }
+
+    #[test]
     fn worktree_records_show_branch_detached_and_bare_states() {
         let rows = parse_worktrees(b"worktree C:/main\0HEAD abcdef0123456789\0branch refs/heads/main\0\0worktree C:/linked\0HEAD 123456789abcdef0\0detached\0locked reason\0\0worktree C:/bare\0bare\0\0").unwrap();
         assert_eq!(
@@ -1749,7 +1796,9 @@ mod shell_tests {
 
 impl Shell {
     fn colors(&self) -> ThemeColors {
-        ThemeColors::for_theme(self.settings.theme, self.system_theme_is_light)
+        let mut colors = ThemeColors::for_theme(self.settings.theme, self.system_theme_is_light);
+        colors.density = self.settings.density;
+        colors
     }
 
     fn save_settings(&mut self) {
@@ -1767,6 +1816,12 @@ impl Shell {
 
     fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
         self.settings.theme = theme;
+        self.save_settings();
+        cx.notify();
+    }
+
+    fn set_density(&mut self, density: Density, cx: &mut Context<Self>) {
+        self.settings.density = density;
         self.save_settings();
         cx.notify();
     }
@@ -2425,7 +2480,11 @@ impl Shell {
         let entity = cx.entity();
         div()
             .id(title)
-            .h(px(29.))
+            .h(px(if c.density == Density::Compact {
+                29.
+            } else {
+                37.
+            }))
             .mx_2()
             .px_3()
             .flex()
@@ -2614,7 +2673,11 @@ impl Shell {
         let mut group = div().flex().flex_col().child(
             div()
                 .id(("reference-group", group_index))
-                .h(px(29.))
+                .h(px(if c.density == Density::Compact {
+                    29.
+                } else {
+                    37.
+                }))
                 .mx_2()
                 .px_3()
                 .flex()
@@ -2700,7 +2763,11 @@ impl Shell {
                         "sidebar-reference",
                         group_index * MAX_SIDEBAR_REFERENCE_ITEMS + index,
                     ))
-                    .h(px(25.))
+                    .h(px(if c.density == Density::Compact {
+                        25.
+                    } else {
+                        33.
+                    }))
                     .mx_2()
                     .pl(px(if nested { 44. } else { 28. }))
                     .pr_2()
@@ -2717,14 +2784,28 @@ impl Shell {
                             cx.notify();
                         });
                     })
-                    .child(if current {
+                    .child(if route == Route::Branches || nested {
+                        branch_icon(if current { c.branch_accent } else { c.muted })
+                    } else if current {
                         sidebar_icon("●", c.sage)
-                    } else if route == Route::Branches || nested {
-                        branch_icon(c.muted)
                     } else {
                         sidebar_icon(route.icon(), c.muted)
                     })
-                    .child(text(item.label, c.text, 11.).flex_1().min_w_0().truncate()),
+                    .child(
+                        text(
+                            item.label,
+                            if current { c.branch_accent } else { c.text },
+                            11.,
+                        )
+                        .font_weight(if current {
+                            FontWeight::BOLD
+                        } else {
+                            FontWeight::NORMAL
+                        })
+                        .flex_1()
+                        .min_w_0()
+                        .truncate(),
+                    ),
             );
         }
         if total > MAX_SIDEBAR_REFERENCE_ITEMS {
@@ -2732,7 +2813,11 @@ impl Shell {
             group = group.child(
                 div()
                     .id(("sidebar-reference-more", group_index))
-                    .h(px(25.))
+                    .h(px(if c.density == Density::Compact {
+                        25.
+                    } else {
+                        33.
+                    }))
                     .mx_2()
                     .pl(px(28.))
                     .flex()
@@ -2947,7 +3032,11 @@ impl Shell {
         };
         let unavailable_control = |label: &'static str| {
             div()
-                .h(px(28.))
+                .h(px(if c.density == Density::Compact {
+                    28.
+                } else {
+                    36.
+                }))
                 .px_3()
                 .flex()
                 .items_center()
@@ -3172,7 +3261,11 @@ impl Shell {
         div()
             .id(index)
             .w_full()
-            .h(px(25.))
+            .h(px(if c.density == Density::Compact {
+                25.
+            } else {
+                33.
+            }))
             .px_3()
             .flex()
             .items_center()
@@ -3418,7 +3511,11 @@ impl Shell {
     fn commit_columns(&self, graph_available: bool) -> Div {
         let c = self.colors();
         div()
-            .h(px(29.))
+            .h(px(if c.density == Density::Compact {
+                29.
+            } else {
+                37.
+            }))
             .px_3()
             .flex()
             .items_center()
@@ -3808,7 +3905,11 @@ impl Shell {
             list = list.child(
                 div()
                     .id((title, index))
-                    .h(px(26.))
+                    .h(px(if c.density == Density::Compact {
+                        26.
+                    } else {
+                        34.
+                    }))
                     .px_3()
                     .flex()
                     .items_center()
@@ -4329,7 +4430,11 @@ impl Shell {
                 )
                 .child(
                     div()
-                        .h(px(28.))
+                        .h(px(if c.density == Density::Compact {
+                            28.
+                        } else {
+                            36.
+                        }))
                         .px_3()
                         .flex()
                         .items_center()
@@ -4445,20 +4550,27 @@ impl Shell {
                                                         .flex()
                                                         .items_center()
                                                         .gap_2()
-                                                        .child(if branch.current {
-                                                            sidebar_icon("●", c.sage)
+                                                        .child(branch_icon(if branch.current {
+                                                            c.branch_accent
                                                         } else {
-                                                            branch_icon(c.muted)
-                                                        })
-                                                        .child(text(
-                                                            branch.name.clone(),
-                                                            if branch.current {
-                                                                c.sage
+                                                            c.muted
+                                                        }))
+                                                        .child(
+                                                            text(
+                                                                branch.name.clone(),
+                                                                if branch.current {
+                                                                    c.branch_accent
+                                                                } else {
+                                                                    c.text
+                                                                },
+                                                                12.,
+                                                            )
+                                                            .font_weight(if branch.current {
+                                                                FontWeight::BOLD
                                                             } else {
-                                                                c.text
-                                                            },
-                                                            12.,
-                                                        )),
+                                                                FontWeight::NORMAL
+                                                            }),
+                                                        ),
                                                 )
                                                 .child(text(branch.subject.clone(), c.muted, 11.)),
                                         )
@@ -5065,6 +5177,24 @@ impl Shell {
                 let _ = entity.update(cx, |shell, cx| shell.set_theme(theme, cx));
             }));
         }
+        let mut density_choices = div().flex().gap_2();
+        for (label, density) in [
+            ("Compact", Density::Compact),
+            ("Comfortable", Density::Comfortable),
+        ] {
+            let entity = cx.entity();
+            let selected = self.settings.density == density;
+            let choice = if selected {
+                primary_button(format!("✓ {label}"), c)
+            } else {
+                button(label, c)
+            };
+            density_choices = density_choices.child(choice.id(label).cursor_pointer().on_click(
+                move |_, _, cx| {
+                    let _ = entity.update(cx, |shell, cx| shell.set_density(density, cx));
+                },
+            ));
+        }
         let card = |title: &'static str, description: &'static str, content: Div| {
             div()
                 .w_full()
@@ -5091,7 +5221,11 @@ impl Shell {
                 .child(text(label, c.text, 12.))
                 .child(
                     div()
-                        .h(px(28.))
+                        .h(px(if c.density == Density::Compact {
+                            28.
+                        } else {
+                            36.
+                        }))
                         .min_w(px(154.))
                         .px_3()
                         .flex()
@@ -5122,10 +5256,29 @@ impl Shell {
                         .flex()
                         .flex_col()
                         .gap_2()
-                        .child(unavailable_choice("Density", "Compact"))
+                        .child(text("Density", c.text, 12.))
+                        .child(density_choices)
+                        .child(text("Preview", c.muted, 11.))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .child(button("Button", c))
+                                .child(
+                                    div()
+                                        .h(px(if c.density == Density::Compact { 29. } else { 37. }))
+                                        .px_3()
+                                        .flex()
+                                        .items_center()
+                                        .rounded_sm()
+                                        .bg(c.surface(c.nav_selected))
+                                        .child(text("⌂  Sidebar row", c.text, 11.)),
+                                ),
+                        )
                         .child(unavailable_choice("UI font", "Segoe UI · 13 px"))
                         .child(unavailable_choice("Diff font", "Cascadia Mono · 12 px"))
-                        .child(note("Density, fonts, and whitespace settings are not connected yet.")),
+                        .child(note("Fonts and whitespace settings are unavailable.")),
                 )),
             SettingsSection::General => div()
                 .flex()
@@ -5204,7 +5357,7 @@ impl Shell {
         let query = self.settings_search.read(cx).content.trim().to_lowercase();
         let matches: Vec<_> = SettingsSection::ALL
             .into_iter()
-            .filter(|section| section.title().to_lowercase().contains(&query))
+            .filter(|section| section.matches_search(&query))
             .collect();
         let selected_matches = matches.contains(&self.settings_section);
         let mut sections = div()

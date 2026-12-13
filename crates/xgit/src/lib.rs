@@ -938,7 +938,13 @@ pub mod settings {
     };
 
     static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
-    const VERSION: u32 = 1;
+    const VERSION: u32 = 2;
+
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub enum Density {
+        Compact,
+        Comfortable,
+    }
 
     #[derive(Clone, Copy, Debug, Eq, PartialEq)]
     pub enum Theme {
@@ -958,6 +964,7 @@ pub mod settings {
     #[derive(Clone, Debug, Eq, PartialEq)]
     pub struct AppSettings {
         pub theme: Theme,
+        pub density: Density,
         pub window: WindowBounds,
     }
 
@@ -965,6 +972,7 @@ pub mod settings {
         fn default() -> Self {
             Self {
                 theme: Theme::System,
+                density: Density::Compact,
                 window: WindowBounds {
                     x: 80,
                     y: 80,
@@ -1056,8 +1064,12 @@ pub mod settings {
             Theme::Light => "light",
             Theme::Dark => "dark",
         };
+        let density = match settings.density {
+            Density::Compact => "compact",
+            Density::Comfortable => "comfortable",
+        };
         format!(
-            "version={VERSION}\ntheme={theme}\nwindow={},{},{},{}\n",
+            "version={VERSION}\ntheme={theme}\ndensity={density}\nwindow={},{},{},{}\n",
             settings.window.x, settings.window.y, settings.window.width, settings.window.height
         )
     }
@@ -1065,6 +1077,7 @@ pub mod settings {
     fn decode(text: &str) -> Result<AppSettings, ()> {
         let mut version = None;
         let mut theme = None;
+        let mut density = None;
         let mut window = None;
         for line in text.lines() {
             let (key, value) = line.split_once('=').ok_or(())?;
@@ -1075,6 +1088,13 @@ pub mod settings {
                         "system" => Theme::System,
                         "light" => Theme::Light,
                         "dark" => Theme::Dark,
+                        _ => return Err(()),
+                    })
+                }
+                "density" => {
+                    density = Some(match value {
+                        "compact" => Density::Compact,
+                        "comfortable" => Density::Comfortable,
                         _ => return Err(()),
                     })
                 }
@@ -1093,11 +1113,19 @@ pub mod settings {
                 _ => return Err(()),
             }
         }
-        if version != Some(VERSION) {
+        if !matches!(version, Some(1 | VERSION)) {
             return Err(());
         }
         let settings = AppSettings {
             theme: theme.ok_or(())?,
+            density: if version == Some(1) {
+                if density.is_some() {
+                    return Err(());
+                }
+                Density::Compact
+            } else {
+                density.ok_or(())?
+            },
             window: window.ok_or(())?,
         };
         if settings.window.width == 0 || settings.window.height == 0 {
@@ -1512,6 +1540,7 @@ mod tests {
         let store = settings::SettingsStore::new(&path);
         let expected = settings::AppSettings {
             theme: settings::Theme::Dark,
+            density: settings::Density::Comfortable,
             window: settings::WindowBounds {
                 x: -20,
                 y: 40,
@@ -1521,6 +1550,10 @@ mod tests {
         };
         store.save(&expected).unwrap();
         assert_eq!(store.load().unwrap().settings, expected);
+        std::fs::write(&path, "version=1\ntheme=dark\nwindow=-20,40,1440,900\n").unwrap();
+        let migrated = store.load().unwrap();
+        assert!(!migrated.recovered_from_invalid_file);
+        assert_eq!(migrated.settings.density, settings::Density::Compact);
         std::fs::write(&path, "broken").unwrap();
         let recovered = store.load().unwrap();
         assert!(recovered.recovered_from_invalid_file);
