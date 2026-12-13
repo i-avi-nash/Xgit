@@ -938,7 +938,7 @@ pub mod settings {
     };
 
     static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
-    const VERSION: u32 = 3;
+    const VERSION: u32 = 4;
     pub const MAX_RECENT_REPOSITORIES: usize = 10;
 
     #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -955,6 +955,20 @@ pub mod settings {
     }
 
     #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub enum UiFontFamily {
+        SegoeUi,
+        Inter,
+        Arial,
+    }
+
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub enum DiffFontFamily {
+        CascadiaMono,
+        Consolas,
+        CourierNew,
+    }
+
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
     pub struct WindowBounds {
         pub x: i32,
         pub y: i32,
@@ -968,6 +982,11 @@ pub mod settings {
         pub density: Density,
         pub window: WindowBounds,
         pub recent_repositories: Vec<PathBuf>,
+        pub ui_font_family: UiFontFamily,
+        pub ui_font_size: u8,
+        pub diff_font_family: DiffFontFamily,
+        pub diff_font_size: u8,
+        pub show_whitespace: bool,
     }
 
     impl AppSettings {
@@ -995,6 +1014,11 @@ pub mod settings {
                     height: 800,
                 },
                 recent_repositories: Vec::new(),
+                ui_font_family: UiFontFamily::SegoeUi,
+                ui_font_size: 13,
+                diff_font_family: DiffFontFamily::CascadiaMono,
+                diff_font_size: 12,
+                show_whitespace: true,
             }
         }
     }
@@ -1084,9 +1108,20 @@ pub mod settings {
             Density::Compact => "compact",
             Density::Comfortable => "comfortable",
         };
+        let ui_font = match settings.ui_font_family {
+            UiFontFamily::SegoeUi => "segoe_ui",
+            UiFontFamily::Inter => "inter",
+            UiFontFamily::Arial => "arial",
+        };
+        let diff_font = match settings.diff_font_family {
+            DiffFontFamily::CascadiaMono => "cascadia_mono",
+            DiffFontFamily::Consolas => "consolas",
+            DiffFontFamily::CourierNew => "courier_new",
+        };
         let mut encoded = format!(
-            "version={VERSION}\ntheme={theme}\ndensity={density}\nwindow={},{},{},{}\n",
-            settings.window.x, settings.window.y, settings.window.width, settings.window.height
+            "version={VERSION}\ntheme={theme}\ndensity={density}\nwindow={},{},{},{}\nui_font={ui_font}\nui_font_size={}\ndiff_font={diff_font}\ndiff_font_size={}\nshow_whitespace={}\n",
+            settings.window.x, settings.window.y, settings.window.width, settings.window.height,
+            settings.ui_font_size, settings.diff_font_size, settings.show_whitespace
         );
         let mut written = Vec::new();
         for path in &settings.recent_repositories {
@@ -1179,6 +1214,11 @@ pub mod settings {
         let mut density = None;
         let mut window = None;
         let mut recent_repositories = Vec::new();
+        let mut ui_font_family = None;
+        let mut ui_font_size = None;
+        let mut diff_font_family = None;
+        let mut diff_font_size = None;
+        let mut show_whitespace = None;
         for line in text.lines() {
             let (key, value) = line.split_once('=').ok_or(())?;
             match key {
@@ -1220,11 +1260,42 @@ pub mod settings {
                     }
                     recent_repositories.push(path);
                 }
+                "ui_font" => {
+                    ui_font_family = Some(match value {
+                        "segoe_ui" => UiFontFamily::SegoeUi,
+                        "inter" => UiFontFamily::Inter,
+                        "arial" => UiFontFamily::Arial,
+                        _ => return Err(()),
+                    })
+                }
+                "ui_font_size" => ui_font_size = Some(value.parse::<u8>().map_err(|_| ())?),
+                "diff_font" => {
+                    diff_font_family = Some(match value {
+                        "cascadia_mono" => DiffFontFamily::CascadiaMono,
+                        "consolas" => DiffFontFamily::Consolas,
+                        "courier_new" => DiffFontFamily::CourierNew,
+                        _ => return Err(()),
+                    })
+                }
+                "diff_font_size" => diff_font_size = Some(value.parse::<u8>().map_err(|_| ())?),
+                "show_whitespace" => {
+                    show_whitespace = Some(match value {
+                        "true" => true,
+                        "false" => false,
+                        _ => return Err(()),
+                    })
+                }
                 _ => return Err(()),
             }
         }
         if !matches!(version, Some(1..=VERSION))
-            || (version != Some(VERSION) && !recent_repositories.is_empty())
+            || (matches!(version, Some(1 | 2)) && !recent_repositories.is_empty())
+            || (version != Some(VERSION)
+                && (ui_font_family.is_some()
+                    || ui_font_size.is_some()
+                    || diff_font_family.is_some()
+                    || diff_font_size.is_some()
+                    || show_whitespace.is_some()))
         {
             return Err(());
         }
@@ -1240,8 +1311,37 @@ pub mod settings {
             },
             window: window.ok_or(())?,
             recent_repositories,
+            ui_font_family: if version == Some(VERSION) {
+                ui_font_family.ok_or(())?
+            } else {
+                UiFontFamily::SegoeUi
+            },
+            ui_font_size: if version == Some(VERSION) {
+                ui_font_size.ok_or(())?
+            } else {
+                13
+            },
+            diff_font_family: if version == Some(VERSION) {
+                diff_font_family.ok_or(())?
+            } else {
+                DiffFontFamily::CascadiaMono
+            },
+            diff_font_size: if version == Some(VERSION) {
+                diff_font_size.ok_or(())?
+            } else {
+                12
+            },
+            show_whitespace: if version == Some(VERSION) {
+                show_whitespace.ok_or(())?
+            } else {
+                true
+            },
         };
-        if settings.window.width == 0 || settings.window.height == 0 {
+        if settings.window.width == 0
+            || settings.window.height == 0
+            || !(12..=15).contains(&settings.ui_font_size)
+            || !(11..=14).contains(&settings.diff_font_size)
+        {
             return Err(());
         }
         Ok(settings)
@@ -1661,10 +1761,15 @@ mod tests {
                 height: 900,
             },
             recent_repositories: vec![PathBuf::from("C:\\répos\\a=b")],
+            ui_font_family: settings::UiFontFamily::Inter,
+            ui_font_size: 15,
+            diff_font_family: settings::DiffFontFamily::Consolas,
+            diff_font_size: 14,
+            show_whitespace: true,
         };
         store.save(&expected).unwrap();
         let saved = std::fs::read_to_string(&path).unwrap();
-        assert!(saved.starts_with("version=3\n"));
+        assert!(saved.starts_with("version=4\n"));
         assert!(!saved.contains("répos"));
         assert_eq!(store.load().unwrap().settings, expected);
         std::fs::write(&path, "version=1\ntheme=dark\nwindow=-20,40,1440,900\n").unwrap();
@@ -1672,6 +1777,11 @@ mod tests {
         assert!(!migrated.recovered_from_invalid_file);
         assert_eq!(migrated.settings.density, settings::Density::Compact);
         assert!(migrated.settings.recent_repositories.is_empty());
+        assert_eq!(
+            migrated.settings.ui_font_family,
+            settings::UiFontFamily::SegoeUi
+        );
+        assert_eq!(migrated.settings.ui_font_size, 13);
         std::fs::write(
             &path,
             "version=2\ntheme=dark\ndensity=comfortable\nwindow=-20,40,1440,900\n",
@@ -1681,6 +1791,48 @@ mod tests {
         assert!(!migrated.recovered_from_invalid_file);
         assert_eq!(migrated.settings.density, settings::Density::Comfortable);
         assert!(migrated.settings.recent_repositories.is_empty());
+        assert_eq!(
+            migrated.settings.diff_font_family,
+            settings::DiffFontFamily::CascadiaMono
+        );
+        assert_eq!(migrated.settings.diff_font_size, 12);
+        assert!(migrated.settings.show_whitespace);
+        let v3 = saved
+            .replace("version=4", "version=3")
+            .lines()
+            .filter(|line| {
+                !line.starts_with("ui_font=")
+                    && !line.starts_with("ui_font_size=")
+                    && !line.starts_with("diff_font=")
+                    && !line.starts_with("diff_font_size=")
+                    && !line.starts_with("show_whitespace=")
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        std::fs::write(&path, v3).unwrap();
+        let migrated = store.load().unwrap();
+        assert!(!migrated.recovered_from_invalid_file);
+        assert_eq!(
+            migrated.settings.recent_repositories,
+            expected.recent_repositories
+        );
+        assert_eq!(
+            migrated.settings.ui_font_family,
+            settings::UiFontFamily::SegoeUi
+        );
+        assert!(migrated.settings.show_whitespace);
+        for (old, new) in [
+            ("ui_font=inter", "ui_font=unknown"),
+            ("ui_font_size=15", "ui_font_size=16"),
+            ("ui_font_size=15", "ui_font_size=11"),
+            ("diff_font=consolas", "diff_font=unknown"),
+            ("diff_font_size=14", "diff_font_size=15"),
+            ("diff_font_size=14", "diff_font_size=10"),
+            ("show_whitespace=true", "show_whitespace=unknown"),
+        ] {
+            std::fs::write(&path, saved.replace(old, new)).unwrap();
+            assert!(store.load().unwrap().recovered_from_invalid_file);
+        }
         std::fs::write(&path, "broken").unwrap();
         let recovered = store.load().unwrap();
         assert!(recovered.recovered_from_invalid_file);
