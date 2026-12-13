@@ -41,6 +41,8 @@ pub struct StatusEntry {
 pub struct HistoryEntry {
     pub id: String,
     pub parents: Vec<String>,
+    pub author: Vec<u8>,
+    pub authored_relative_date: Vec<u8>,
     pub subject: Vec<u8>,
 }
 #[derive(Debug, Clone, Eq, PartialEq)]
@@ -105,7 +107,7 @@ impl GitCli {
                 "-z".to_owned(),
                 format!("--skip={skip}"),
                 format!("--max-count={limit}"),
-                "--format=%H%x00%P%x00%s".to_owned(),
+                "--format=%H%x00%P%x00%an%x00%ar%x00%s".to_owned(),
                 "--no-decorate".to_owned(),
             ],
         )?)
@@ -167,11 +169,11 @@ pub fn parse_history(bytes: &[u8]) -> Result<Vec<HistoryEntry>> {
     if fields.last().is_some_and(|f| f.is_empty()) {
         fields.pop();
     }
-    if fields.len() % 3 != 0 {
-        return Err(BackendError::Protocol("incomplete history triples".into()));
+    if fields.len() % 5 != 0 {
+        return Err(BackendError::Protocol("incomplete history records".into()));
     }
     fields
-        .chunks_exact(3)
+        .chunks_exact(5)
         .map(|f| {
             let id = std::str::from_utf8(f[0])
                 .map_err(|_| BackendError::Protocol("invalid history id".into()))?
@@ -184,7 +186,9 @@ pub fn parse_history(bytes: &[u8]) -> Result<Vec<HistoryEntry>> {
             Ok(HistoryEntry {
                 id,
                 parents,
-                subject: f[2].to_vec(),
+                author: f[2].to_vec(),
+                authored_relative_date: f[3].to_vec(),
+                subject: f[4].to_vec(),
             })
         })
         .collect()
@@ -306,6 +310,8 @@ pub mod gix_spike {
                 Ok(HistoryEntry {
                     id: item.id.to_string(),
                     parents: item.parent_ids.iter().map(ToString::to_string).collect(),
+                    author: Vec::new(),
+                    authored_relative_date: Vec::new(),
                     subject,
                 })
             })
@@ -351,7 +357,30 @@ mod tests {
     }
     #[test]
     fn history_keeps_empty_parent() {
-        assert_eq!(parse_history(b"a\0\0one\0").unwrap()[0].parents.len(), 0)
+        let entry = &parse_history(b"a\0\0Alice\0two days ago\0one\0").unwrap()[0];
+        assert!(entry.parents.is_empty());
+        assert_eq!(entry.author, b"Alice");
+        assert_eq!(entry.authored_relative_date, b"two days ago");
+    }
+
+    #[test]
+    fn history_preserves_non_utf8_display_fields_and_record_boundaries() {
+        let entries = parse_history(b"a\0\0A\xff\0today\0one\0b\0a\0B\0yesterday\0two\0").unwrap();
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].author, b"A\xff");
+        assert_eq!(entries[0].subject, b"one");
+        assert_eq!(entries[1].parents, ["a"]);
+        assert_eq!(entries[1].authored_relative_date, b"yesterday");
+    }
+
+    #[test]
+    fn history_page_includes_author_and_authored_relative_date() {
+        let d = repo();
+        let entries = GitCli::new("git").history_page(&d, 0, 10).unwrap();
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].author, b"x");
+        assert!(!entries[0].authored_relative_date.is_empty());
+        fs::remove_dir_all(d).unwrap();
     }
     #[cfg(feature = "gix-spike")]
     #[test]
@@ -395,6 +424,10 @@ mod tests {
         ));
         assert!(matches!(
             parse_history(b"only-an-object-id\0"),
+            Err(BackendError::Protocol(_))
+        ));
+        assert!(matches!(
+            parse_history(b"a\0\0Alice\0today\0"),
             Err(BackendError::Protocol(_))
         ));
     }
