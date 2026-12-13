@@ -1,6 +1,14 @@
 # Delivery status
 
-Updated: 2026-12-13
+Updated: 2026-12-14
+
+Graph design update (2026-12-14): Original, Ribbon, Signal, and Halo are approved
+in `design/web/focus-options.html`. Original is now the native default with thin
+lane colors, round nodes, and selected-commit ancestry focus. Ribbon, Signal,
+and Halo are queued for Settings at the final UI development phase. On Windows,
+the reloaded native app was visually inspected with recent and older selections;
+the full serialized suite passed (30 library / 1 ignored, 1 IME, 30 shell).
+This UI checkpoint does not complete Phase 01.2 or 01.3.
 
 ## Current state
 

@@ -5,6 +5,13 @@ paused at the user's request. Resume from the pushed checkpoints below.
 
 ## Approved design
 
+- The commit graph has four approved styles in `design/web/focus-options.html`:
+  **Original** (default), **Ribbon**, **Signal**, and **Halo**. Original uses a
+  restrained ancestry spotlight: thin branch-colored lanes and nodes, with
+  unrelated history dimmed on selection. Implement Original in the native UI now.
+  Add the other three as selectable graph styles in Settings at the final UI
+  development phase; their previews remain the design reference until then.
+
 - The compact graphite Xgit source-control prototype in `design/web/` is the visual source of truth. Button option A is approved: flat fill, thin border, restrained corners, muted sage primary action.
 - Workspace is for the commit graph and selected commit inspection. Its lower pane has Commit, Changes, and File tree tabs. The working tree and commit composer belong on Changes, not Workspace.
 - Changes follows Fork's Windows pane structure: Unstaged above Staged in a vertically split left file pane; diff to the right; commit summary, description, Amend, and Commit below the diff on the right. No redundant Changes title row or radio-like glyph on Commit.

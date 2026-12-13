@@ -62,8 +62,6 @@ struct ThemeColors {
     sage: u32,
     button_border: u32,
     button_bg: u32,
-    graph_line: u32,
-    graph_node: u32,
     nav_selected: u32,
     sidebar: u32,
     nav_border_selected: u32,
@@ -96,8 +94,6 @@ impl ThemeColors {
         sage: 0x91b889,
         button_border: 0x535b54,
         button_bg: 0x252827,
-        graph_line: 0x82a77d,
-        graph_node: 0xa7cf9d,
         nav_selected: 0x303b32,
         sidebar: 0x1e2020,
         nav_border_selected: 0x556d55,
@@ -129,8 +125,6 @@ impl ThemeColors {
         sage: 0x355f3a,
         button_border: 0xadbcae,
         button_bg: 0xf3f6f0,
-        graph_line: 0x4d7850,
-        graph_node: 0x355f3a,
         nav_selected: 0xd4e4d2,
         sidebar: 0xeef2eb,
         nav_border_selected: 0x98b89a,
@@ -1377,7 +1371,26 @@ fn graph_rows(entries: &[HistoryEntry]) -> Option<Vec<GraphRow>> {
     Some(rows)
 }
 
-fn graph(row: Option<GraphRow>, c: ThemeColors) -> Div {
+const GRAPH_PALETTE: [u32; GRAPH_LANES] = [0x9fc69a, 0xb9a0d0, 0x80c5c4, 0xd8b782];
+
+fn graph_ancestry(entries: &[HistoryEntry], selected: usize) -> HashSet<String> {
+    let by_id: std::collections::HashMap<_, _> = entries
+        .iter()
+        .map(|entry| (entry.id.as_str(), entry))
+        .collect();
+    let mut ancestry = HashSet::new();
+    let mut pending = vec![entries[selected].id.as_str()];
+    while let Some(id) = pending.pop() {
+        if ancestry.insert(id.to_owned()) {
+            if let Some(entry) = by_id.get(id) {
+                pending.extend(entry.parents.iter().map(String::as_str));
+            }
+        }
+    }
+    ancestry
+}
+
+fn graph(row: Option<GraphRow>, active: bool, selected: bool, c: ThemeColors) -> Div {
     div().w(px(68.)).h(px(25.)).child(
         canvas(
             |_, _, _| (),
@@ -1393,23 +1406,33 @@ fn graph(row: Option<GraphRow>, c: ThemeColors) -> Div {
                             GraphLine::Incoming(lane) => (lane, lane, 0., 12.5),
                             GraphLine::Parent(from, to) => (from, to, 12.5, 25.),
                         };
-                        let mut path = PathBuilder::stroke(px(2.));
+                        let mut path = PathBuilder::stroke(px(if active { 1.5 } else { 1. }));
                         path.move_to(point(x_at(from), y + px(start)));
                         path.line_to(point(x_at(to), y + px(end)));
                         if let Ok(path) = path.build() {
-                            window.paint_path(path, rgb(c.graph_line));
+                            let color = if active { GRAPH_PALETTE[from] } else { c.line };
+                            window.paint_path(path, rgb(color));
                         }
                     }
                 }
-                let mut node = PathBuilder::fill();
                 let x = x_at(lane);
-                node.move_to(point(x, y + px(8.5)));
-                node.line_to(point(x + px(4.), y + px(12.5)));
-                node.line_to(point(x, y + px(16.5)));
-                node.line_to(point(x - px(4.), y + px(12.5)));
+                let radius = if selected { 3.5 } else { 2.5 };
+                let mut node = PathBuilder::fill();
+                for step in 0..=12 {
+                    let angle = step as f32 * std::f32::consts::TAU / 12.;
+                    let p = point(
+                        x + px(radius * angle.cos()),
+                        y + px(12.5 + radius * angle.sin()),
+                    );
+                    if step == 0 {
+                        node.move_to(p);
+                    } else {
+                        node.line_to(p);
+                    }
+                }
                 node.close();
                 if let Ok(path) = node.build() {
-                    window.paint_path(path, rgb(c.graph_node));
+                    window.paint_path(path, rgb(if active { GRAPH_PALETTE[lane] } else { c.line }));
                 }
             },
         )
@@ -1421,6 +1444,23 @@ fn graph(row: Option<GraphRow>, c: ThemeColors) -> Div {
 #[cfg(test)]
 mod shell_tests {
     use super::*;
+
+    #[test]
+    fn graph_ancestry_follows_both_merge_parents() {
+        let entries = [
+            entry("merge", &["main", "feature"]),
+            entry("main", &["base"]),
+            entry("feature", &["base"]),
+            entry("base", &[]),
+        ];
+        let ancestry = graph_ancestry(&entries, 0);
+        assert_eq!(ancestry.len(), 4);
+        assert!(ancestry.contains("feature"));
+        assert_eq!(
+            graph_ancestry(&entries, 1),
+            HashSet::from(["main".into(), "base".into()])
+        );
+    }
 
     #[test]
     fn settings_search_matches_titles_and_keywords() {
@@ -3311,6 +3351,7 @@ impl Shell {
         &self,
         index: usize,
         graph_row: Option<GraphRow>,
+        in_ancestry: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let c = self.colors();
@@ -3353,8 +3394,17 @@ impl Shell {
                     shell.select_commit(index, cx);
                 });
             })
-            .child(graph(graph_row, c))
-            .child(text(subject, c.text, 12.).flex_1().truncate())
+            .child(graph(
+                graph_row,
+                in_ancestry,
+                self.selected_commit == index,
+                c,
+            ))
+            .child(
+                text(subject, if in_ancestry { c.text } else { c.muted }, 12.)
+                    .flex_1()
+                    .truncate(),
+            )
             .child(text(author, c.muted, 11.).w(px(150.)).truncate())
             .child(text(hash, c.muted, 11.).w(px(112.)).truncate())
             .child(
@@ -3553,6 +3603,11 @@ impl Shell {
                 ..
             } => {
                 let graph = graph_rows(entries);
+                let ancestry = graph_ancestry(entries, self.selected_commit.min(entries.len() - 1));
+                let active_rows: Vec<bool> = entries
+                    .iter()
+                    .map(|entry| ancestry.contains(&entry.id))
+                    .collect();
                 graph_available = graph.is_some();
                 list.child(
                     uniform_list(
@@ -3564,6 +3619,7 @@ impl Shell {
                                     shell.commit_row(
                                         index,
                                         graph.as_ref().map(|rows| rows[index].clone()),
+                                        active_rows[index],
                                         cx,
                                     )
                                 })
