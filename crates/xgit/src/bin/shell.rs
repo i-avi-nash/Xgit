@@ -400,6 +400,7 @@ const MAX_SIDEBAR_REFERENCE_ITEMS: usize = 24;
 struct SidebarReferenceItem {
     label: String,
     current: bool,
+    nested: bool,
 }
 
 fn read_conflict_preview(
@@ -580,6 +581,7 @@ fn parse_worktrees(bytes: &[u8]) -> Result<Vec<WorktreeRow>, String> {
 struct RemoteRow {
     name: String,
     tracking_refs: usize,
+    tracking_branches: Vec<String>,
     ambiguous_tracking_refs: bool,
 }
 
@@ -604,6 +606,7 @@ fn parse_remotes(names: &[u8], refs: &[u8]) -> Result<Vec<RemoteRow>, String> {
         }
     }
     let mut counts = vec![0usize; remote_names.len()];
+    let mut tracking_branches = vec![Vec::new(); remote_names.len()];
     let mut ambiguous_tracking_refs = vec![false; remote_names.len()];
     if !refs.is_empty() {
         if refs.last() != Some(&b'\n') {
@@ -632,7 +635,11 @@ fn parse_remotes(names: &[u8], refs: &[u8]) -> Result<Vec<RemoteRow>, String> {
                 .map(|(index, _)| index)
                 .collect::<Vec<_>>();
             match owners.as_slice() {
-                [index] => counts[*index] += 1,
+                [index] => {
+                    counts[*index] += 1;
+                    tracking_branches[*index]
+                        .push(display_git_path(&suffix[remote_names[*index].len() + 1..]));
+                }
                 ambiguous if ambiguous.len() > 1 => {
                     for index in ambiguous {
                         ambiguous_tracking_refs[*index] = true;
@@ -645,11 +652,13 @@ fn parse_remotes(names: &[u8], refs: &[u8]) -> Result<Vec<RemoteRow>, String> {
     Ok(remote_names
         .into_iter()
         .zip(counts)
+        .zip(tracking_branches)
         .zip(ambiguous_tracking_refs)
         .map(
-            |((name, tracking_refs), ambiguous_tracking_refs)| RemoteRow {
+            |(((name, tracking_refs), tracking_branches), ambiguous_tracking_refs)| RemoteRow {
                 name: display_git_path(&name),
                 tracking_refs,
+                tracking_branches,
                 ambiguous_tracking_refs,
             },
         )
@@ -1328,29 +1337,33 @@ mod shell_tests {
     fn remote_counts_exclude_symbolic_and_report_ambiguous_overlapping_names() {
         let rows = parse_remotes(
             b"origin\nteam\nteam/sub\nunused\n",
-            b"refs/remotes/origin/main\0\0\nrefs/remotes/origin/HEAD\0refs/remotes/origin/main\0\nrefs/remotes/team/main\0\0\nrefs/remotes/team/sub/feature\0\0\nrefs/remotes/unconfigured/main\0\0\n",
+            b"refs/remotes/origin/HEAD\0refs/remotes/origin/main\0\nrefs/remotes/origin/feature/workbench\0\0\nrefs/remotes/origin/main\0\0\nrefs/remotes/team/main\0\0\nrefs/remotes/team/sub/feature\0\0\nrefs/remotes/unconfigured/main\0\0\n",
         ).unwrap();
         assert_eq!(
             rows,
             vec![
                 RemoteRow {
                     name: "origin".into(),
-                    tracking_refs: 1,
+                    tracking_refs: 2,
+                    tracking_branches: vec!["feature/workbench".into(), "main".into()],
                     ambiguous_tracking_refs: false,
                 },
                 RemoteRow {
                     name: "team".into(),
                     tracking_refs: 1,
+                    tracking_branches: vec!["main".into()],
                     ambiguous_tracking_refs: true,
                 },
                 RemoteRow {
                     name: "team/sub".into(),
                     tracking_refs: 0,
+                    tracking_branches: vec![],
                     ambiguous_tracking_refs: true,
                 },
                 RemoteRow {
                     name: "unused".into(),
                     tracking_refs: 0,
+                    tracking_branches: vec![],
                     ambiguous_tracking_refs: false,
                 },
             ]
@@ -1365,9 +1378,16 @@ mod shell_tests {
             RemoteRow {
                 name: "odd-\\\\\\xFF".into(),
                 tracking_refs: 1,
+                tracking_branches: vec!["main".into()],
                 ambiguous_tracking_refs: false,
             }
         );
+    }
+
+    #[test]
+    fn remote_branch_names_escape_invalid_utf8() {
+        let rows = parse_remotes(b"origin\n", b"refs/remotes/origin/topic-\xff\0\0\n").unwrap();
+        assert_eq!(rows[0].tracking_branches, vec!["topic-\\xFF"]);
     }
 
     #[test]
@@ -1377,6 +1397,7 @@ mod shell_tests {
         assert!(parse_remotes(b"origin\norigin\n", b"").is_err());
         assert!(parse_remotes(b"origin\n", b"refs/remotes/origin/main\0\0").is_err());
         assert!(parse_remotes(b"origin\n", b"refs/remotes/origin/main\0\n").is_err());
+        assert!(parse_remotes(b"origin\n", b"refs/remotes/origin/main\0\0\0\n").is_err());
     }
 
     fn entry(id: &str, parents: &[&str]) -> HistoryEntry {
@@ -2344,6 +2365,7 @@ impl Shell {
                         .map(|branch| SidebarReferenceItem {
                             label: branch.name.clone(),
                             current: branch.current,
+                            nested: false,
                         })
                         .collect(),
                     branches.len(),
@@ -2353,18 +2375,30 @@ impl Shell {
                 _ => (Vec::new(), 0, Some("Loading branches…")),
             },
             Route::Remotes => match &self.remotes {
-                RemoteView::Ready(remotes) => (
-                    remotes
-                        .iter()
-                        .take(MAX_SIDEBAR_REFERENCE_ITEMS)
-                        .map(|remote| SidebarReferenceItem {
-                            label: remote.name.clone(),
-                            current: false,
-                        })
-                        .collect(),
-                    remotes.len(),
-                    remotes.is_empty().then_some("No remotes"),
-                ),
+                RemoteView::Ready(remotes) => {
+                    let mut items = Vec::new();
+                    let mut total = 0usize;
+                    for remote in remotes {
+                        total = total.saturating_add(1 + remote.tracking_branches.len());
+                        if items.len() < MAX_SIDEBAR_REFERENCE_ITEMS {
+                            items.push(SidebarReferenceItem {
+                                label: remote.name.clone(),
+                                current: false,
+                                nested: false,
+                            });
+                        }
+                        for branch in &remote.tracking_branches {
+                            if items.len() < MAX_SIDEBAR_REFERENCE_ITEMS {
+                                items.push(SidebarReferenceItem {
+                                    label: branch.clone(),
+                                    current: false,
+                                    nested: true,
+                                });
+                            }
+                        }
+                    }
+                    (items, total, remotes.is_empty().then_some("No remotes"))
+                }
                 RemoteView::Error(_) => (Vec::new(), 0, Some("Remotes unavailable")),
                 _ => (Vec::new(), 0, Some("Loading remotes…")),
             },
@@ -2375,6 +2409,7 @@ impl Shell {
                         .map(|tag| SidebarReferenceItem {
                             label: tag.name.clone(),
                             current: false,
+                            nested: false,
                         })
                         .collect(),
                     tags.len(),
@@ -2395,6 +2430,7 @@ impl Shell {
                                 stash.subject.clone()
                             },
                             current: false,
+                            nested: false,
                         })
                         .collect(),
                     stashes.len(),
@@ -2414,6 +2450,7 @@ impl Shell {
                                 .and_then(|name| name.to_str())
                                 .map_or_else(|| worktree.path.clone(), str::to_owned),
                             current: false,
+                            nested: false,
                         })
                         .collect(),
                     worktrees.len(),
@@ -2521,6 +2558,7 @@ impl Shell {
         for (index, item) in items.into_iter().enumerate() {
             let entity = cx.entity();
             let current = item.current;
+            let nested = item.nested;
             group = group.child(
                 div()
                     .id((
@@ -2529,7 +2567,7 @@ impl Shell {
                     ))
                     .h(px(25.))
                     .mx_2()
-                    .pl(px(28.))
+                    .pl(px(if nested { 44. } else { 28. }))
                     .pr_2()
                     .flex()
                     .items_center()
@@ -2546,7 +2584,7 @@ impl Shell {
                     })
                     .child(if current {
                         sidebar_icon("●", c.sage)
-                    } else if route == Route::Branches {
+                    } else if route == Route::Branches || nested {
                         branch_icon(c.muted)
                     } else {
                         sidebar_icon(route.icon(), c.muted)
@@ -2575,7 +2613,15 @@ impl Shell {
                         });
                     })
                     .child(text(
-                        format!("+{} more · view all", total - MAX_SIDEBAR_REFERENCE_ITEMS),
+                        format!(
+                            "+{} more · {}",
+                            total - MAX_SIDEBAR_REFERENCE_ITEMS,
+                            if route == Route::Remotes {
+                                "open remotes"
+                            } else {
+                                "view all"
+                            }
+                        ),
                         c.muted,
                         10.,
                     )),
@@ -4160,20 +4206,104 @@ impl Shell {
                             cards.child(placeholder_card(c, "☁", list_title, list_detail))
                         }
                         RemoteView::Ready(remotes) => {
-                            for remote in remotes {
-                                cards = cards.child(placeholder_card(
-                                    c,
-                                    "☁",
-                                    remote.name.clone(),
-                                    if remote.ambiguous_tracking_refs {
+                            for remote in remotes.iter().take(MAX_SIDEBAR_REFERENCE_ITEMS) {
+                                let summary = if remote.ambiguous_tracking_refs {
+                                    format!(
+                                        "{} unambiguous local tracking refs · ambiguous paths omitted",
+                                        remote.tracking_refs
+                                    )
+                                } else {
+                                    format!("{} local tracking refs", remote.tracking_refs)
+                                };
+                                let mut card = div()
+                                    .w_full()
+                                    .p_4()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_3()
+                                    .border_1()
+                                    .border_color(rgb(c.line))
+                                    .rounded_sm()
+                                    .bg(c.surface(c.panel))
+                                    .child(
+                                        div()
+                                            .w_full()
+                                            .flex()
+                                            .items_center()
+                                            .gap_2()
+                                            .child(sidebar_icon("☁", c.sage))
+                                            .child(text("REMOTE", c.muted, 10.)),
+                                    )
+                                    .child(
+                                        div()
+                                            .w_full()
+                                            .pl(px(28.))
+                                            .flex()
+                                            .flex_col()
+                                            .gap_1()
+                                            .child(
+                                                text(remote.name.clone(), c.text, 12.)
+                                                    .w_full()
+                                                    .overflow_hidden(),
+                                            )
+                                            .child(
+                                                text(summary, c.muted, 11.)
+                                                    .w_full()
+                                                    .overflow_hidden(),
+                                            ),
+                                    );
+                                if !remote.tracking_branches.is_empty() {
+                                    let mut branches = div().pl(px(28.)).flex().flex_col().gap_1();
+                                    for branch in remote
+                                        .tracking_branches
+                                        .iter()
+                                        .take(MAX_SIDEBAR_REFERENCE_ITEMS)
+                                    {
+                                        branches = branches.child(
+                                            div()
+                                                .w_full()
+                                                .h(px(23.))
+                                                .flex()
+                                                .items_center()
+                                                .gap_2()
+                                                .child(branch_icon(c.muted))
+                                                .child(
+                                                    text(branch.clone(), c.text, 11.)
+                                                        .flex_1()
+                                                        .min_w_0()
+                                                        .truncate(),
+                                                ),
+                                        );
+                                    }
+                                    if remote.tracking_branches.len() > MAX_SIDEBAR_REFERENCE_ITEMS
+                                    {
+                                        branches = branches.child(text(
+                                            format!(
+                                                "+{} more branches omitted from this preview",
+                                                remote.tracking_branches.len()
+                                                    - MAX_SIDEBAR_REFERENCE_ITEMS
+                                            ),
+                                            c.muted,
+                                            10.,
+                                        ));
+                                    }
+                                    card = card.child(branches);
+                                }
+                                cards = cards.child(card);
+                            }
+                            if remotes.len() > MAX_SIDEBAR_REFERENCE_ITEMS {
+                                cards = cards.child(
+                                    text(
                                         format!(
-                                            "{} unambiguous local tracking refs · ambiguous paths omitted",
-                                            remote.tracking_refs
-                                        )
-                                    } else {
-                                        format!("{} local tracking refs", remote.tracking_refs)
-                                    },
-                                ));
+                                            "+{} remotes omitted from this preview",
+                                            remotes.len() - MAX_SIDEBAR_REFERENCE_ITEMS
+                                        ),
+                                        c.muted,
+                                        11.,
+                                    )
+                                    .px_2()
+                                    .py_2(),
+                                );
                             }
                             cards
                         }
