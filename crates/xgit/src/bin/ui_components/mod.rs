@@ -64,36 +64,38 @@ pub(super) fn branch_icon(color: u32) -> Div {
                 let origin = bounds.origin;
                 let mut path = PathBuilder::stroke(px(1.35));
 
-                // Main branch stem, stopped at the edge of its endpoint nodes.
-                path.move_to(point(origin.x + px(4.), origin.y + px(4.8)));
-                path.line_to(point(origin.x + px(4.), origin.y + px(11.2)));
+                // Match the approved mark: one continuous trunk and a side branch
+                // entering it from the upper-right node.
+                path.move_to(point(origin.x + px(4.), origin.y + px(4.5)));
+                path.line_to(point(origin.x + px(4.), origin.y + px(11.5)));
 
-                // A smooth side branch joins the stem above the lower node.
-                path.move_to(point(origin.x + px(4.), origin.y + px(9.)));
+                path.move_to(point(origin.x + px(12.), origin.y + px(5.5)));
+                path.line_to(point(origin.x + px(12.), origin.y + px(7.7)));
                 path.cubic_bezier_to(
-                    point(origin.x + px(4.), origin.y + px(6.2)),
-                    point(origin.x + px(6.2), origin.y + px(5.)),
-                    point(origin.x + px(9.2), origin.y + px(5.)),
+                    point(origin.x + px(12.), origin.y + px(9.9)),
+                    point(origin.x + px(10.5), origin.y + px(11.)),
+                    point(origin.x + px(8.), origin.y + px(11.)),
                 );
+                path.line_to(point(origin.x + px(4.), origin.y + px(11.)));
 
                 // Hollow endpoints, drawn as two arcs each for crisp small circles.
-                for (x, y) in [(4., 3.), (4., 13.), (11., 5.)] {
+                for (x, y) in [(4., 3.), (4., 13.), (12., 4.)] {
                     let center = point(origin.x + px(x), origin.y + px(y));
-                    let radius = point(px(1.8), px(1.8));
-                    path.move_to(point(center.x + px(1.8), center.y));
+                    let radius = point(px(1.5), px(1.5));
+                    path.move_to(point(center.x + px(1.5), center.y));
                     path.arc_to(
                         radius,
                         px(0.),
                         false,
                         true,
-                        point(center.x - px(1.8), center.y),
+                        point(center.x - px(1.5), center.y),
                     );
                     path.arc_to(
                         radius,
                         px(0.),
                         false,
                         true,
-                        point(center.x + px(1.8), center.y),
+                        point(center.x + px(1.5), center.y),
                     );
                 }
 
