@@ -1,13 +1,19 @@
 //! Native workbench preview with read-only status and recent history.
+mod ui_components;
+
 use gpui::{
-    actions, canvas, div, point, prelude::*, px, rgb, rgba, size, uniform_list, App, Application,
-    Bounds, Context, Div, FocusHandle, Focusable, FontWeight, KeyBinding, PathBuilder,
+    actions, anchored, canvas, div, point, prelude::*, px, rgb, rgba, size, uniform_list, App,
+    Application, Bounds, Context, Div, FocusHandle, Focusable, FontWeight, KeyBinding, PathBuilder,
     PathPromptOptions, Render, ScrollStrategy, UniformListScrollHandle, Window, WindowAppearance,
     WindowBackgroundAppearance, WindowBounds, WindowOptions,
 };
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::time::Duration;
+use ui_components::{
+    branch_dropdown_trigger, branch_icon, branch_menu_row, dropdown_trigger_with_icon, flat_button,
+    icon_button, menu_row, menu_section_label, primary_button,
+};
 use xgit::{
     git_backend::{GitCommand, GitProcessService},
     phase00_backend::{GitCli, HistoryEntry},
@@ -176,6 +182,12 @@ enum Route {
     Activity,
     Conflicts,
     Settings,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum HeaderMenu {
+    Repository,
+    Branch,
 }
 
 impl Route {
@@ -820,6 +832,7 @@ struct Shell {
     focus: FocusHandle,
     palette_open: bool,
     palette_selection: usize,
+    header_menu: Option<HeaderMenu>,
     settings: AppSettings,
     system_theme_is_light: bool,
     appearance_subscription: Option<gpui::Subscription>,
@@ -846,6 +859,7 @@ struct Shell {
     commit_changes: CommitPathView,
     commit_tree: CommitPathView,
     commit_detail_generation: u64,
+    selected_conflict: Option<String>,
 }
 
 impl Focusable for Shell {
@@ -932,6 +946,9 @@ fn text(value: impl Into<gpui::SharedString>, color: u32, size: f32) -> Div {
 }
 
 fn sidebar_icon(glyph: &'static str, color: u32) -> Div {
+    if glyph == "⑂" {
+        return branch_icon(color);
+    }
     div()
         .w(px(16.))
         .h(px(16.))
@@ -942,16 +959,7 @@ fn sidebar_icon(glyph: &'static str, color: u32) -> Div {
         .child(text(glyph, color, 16.))
 }
 fn button(value: impl Into<gpui::SharedString>, c: ThemeColors) -> Div {
-    div()
-        .h(px(28.))
-        .px_3()
-        .flex()
-        .items_center()
-        .border_1()
-        .border_color(rgb(c.button_border))
-        .rounded_sm()
-        .bg(c.surface(c.button_bg))
-        .child(text(value, c.text, 11.))
+    flat_button(value, c)
 }
 
 fn placeholder_card(
@@ -1528,6 +1536,7 @@ impl Shell {
 
     fn open_repository(&mut self, cx: &mut Context<Self>) {
         self.palette_open = false;
+        self.header_menu = None;
         self.picker_generation = self.picker_generation.saturating_add(1);
         let generation = self.picker_generation;
         let picker = cx.prompt_for_paths(PathPromptOptions {
@@ -1571,6 +1580,7 @@ impl Shell {
     }
     fn close_palette(&mut self, _: &ClosePalette, _: &mut Window, cx: &mut Context<Self>) {
         self.palette_open = false;
+        self.header_menu = None;
         cx.notify();
     }
     fn palette_next(&mut self, _: &PaletteNext, _: &mut Window, cx: &mut Context<Self>) {
@@ -1798,16 +1808,19 @@ impl Shell {
     }
     fn workspace_route(&mut self, _: &WorkspaceRoute, _: &mut Window, cx: &mut Context<Self>) {
         self.route = Route::Workspace;
+        self.header_menu = None;
         self.palette_open = false;
         cx.notify();
     }
     fn changes_route(&mut self, _: &ChangesRoute, _: &mut Window, cx: &mut Context<Self>) {
         self.route = Route::Changes;
+        self.header_menu = None;
         self.palette_open = false;
         cx.notify();
     }
     fn settings_route(&mut self, _: &SettingsRoute, _: &mut Window, cx: &mut Context<Self>) {
         self.route = Route::Settings;
+        self.header_menu = None;
         self.palette_open = false;
         cx.notify();
     }
@@ -1816,6 +1829,7 @@ impl Shell {
         self.invalidate_commit_details();
         self.diff_generation = self.diff_generation.wrapping_add(1);
         self.selected_file = None;
+        self.selected_conflict = None;
         self.file_diff = FileDiff::Empty;
         self.status_generation = self.status_generation.wrapping_add(1);
         self.local_branches = LocalBranchView::Empty;
@@ -2174,6 +2188,7 @@ impl Shell {
             .on_click(move |_, _, cx| {
                 entity.update(cx, |shell, cx| {
                     shell.route = route;
+                    shell.header_menu = None;
                     cx.notify();
                 });
             })
@@ -2226,6 +2241,92 @@ impl Shell {
             .child(div().flex_1())
             .child(self.nav("Settings", Route::Settings, cx))
     }
+    fn header_menu_overlay(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let c = self.colors();
+        let mut menu = div()
+            .id("header-menu")
+            .w(px(286.))
+            .max_h(px(520.))
+            .p_1()
+            .flex()
+            .flex_col()
+            .overflow_y_scroll()
+            .border_1()
+            .border_color(rgb(c.line))
+            .rounded_sm()
+            .bg(c.surface(c.panel));
+        let mut left = px(16.);
+        match self.header_menu {
+            None => {}
+            Some(HeaderMenu::Repository) => {
+                menu = menu
+                    .child(menu_section_label("CURRENT REPOSITORY", c))
+                    .child(
+                        menu_row(self.repository_label(), c)
+                            .justify_between()
+                            .bg(c.surface(c.nav_selected))
+                            .child(text("✓", c.sage, 11.)),
+                    )
+                    .child(menu_section_label("ACTIONS", c));
+                let entity = cx.entity();
+                menu = menu.child(
+                    menu_row("Open repository…", c)
+                        .id("menu-open-repository")
+                        .cursor_pointer()
+                        .hover(move |style| style.bg(c.surface(c.palette_hover)))
+                        .on_click(move |_, _, cx| {
+                            let _ = entity.update(cx, |shell, cx| shell.open_repository(cx));
+                        }),
+                );
+                menu = menu
+                    .child(
+                        menu_row("Clone repository · unavailable", c).child(text("", c.muted, 10.)),
+                    )
+                    .child(menu_row("Create repository · unavailable", c));
+            }
+            Some(HeaderMenu::Branch) => {
+                left = px(224.);
+                menu = menu.child(menu_section_label("LOCAL BRANCHES", c));
+                match &self.local_branches {
+                    LocalBranchView::Empty | LocalBranchView::Loading => {
+                        menu = menu.child(menu_row("Loading local branches…", c));
+                    }
+                    LocalBranchView::Error(message) => {
+                        menu = menu.child(menu_row(message.clone(), c));
+                    }
+                    LocalBranchView::Ready(branches) if branches.is_empty() => {
+                        menu = menu.child(menu_row("No local branches", c));
+                    }
+                    LocalBranchView::Ready(branches) => {
+                        for branch in branches {
+                            menu =
+                                menu.child(branch_menu_row(branch.name.clone(), branch.current, c));
+                        }
+                    }
+                }
+                menu = menu.child(menu_section_label("ACTIONS", c));
+                menu = menu.child(menu_row("New branch · unavailable", c)).child({
+                    let entity = cx.entity();
+                    menu_row("Manage branches", c)
+                        .id("menu-manage-branches")
+                        .cursor_pointer()
+                        .hover(move |style| style.bg(c.surface(c.palette_hover)))
+                        .on_click(move |_, _, cx| {
+                            let _ = entity.update(cx, |shell, cx| {
+                                shell.header_menu = None;
+                                shell.route = Route::Branches;
+                                cx.notify();
+                            });
+                        })
+                });
+            }
+        }
+        anchored()
+            .position(point(left, px(78.)))
+            .snap_to_window()
+            .child(menu)
+    }
+
     fn chrome(&self, cx: &mut Context<Self>) -> Div {
         let c = self.colors();
         let entity = cx.entity();
@@ -2248,18 +2349,6 @@ impl Shell {
             RepositoryView::Loading => "Loading branch…".to_string(),
             RepositoryView::Error(_) => "Branch unavailable".to_string(),
             RepositoryView::NoRepository => "No branch selected".to_string(),
-        };
-        let flat_control = |label: String| {
-            div()
-                .h(px(28.))
-                .px_3()
-                .flex()
-                .items_center()
-                .border_1()
-                .border_color(rgb(c.button_border))
-                .rounded_sm()
-                .bg(c.surface(c.button_bg))
-                .child(text(label, c.text, 11.))
         };
         let unavailable_control = |label: &'static str| {
             div()
@@ -2316,24 +2405,42 @@ impl Shell {
                     .border_b_1()
                     .border_color(rgb(c.line))
                     .child(
-                        flat_control(format!("▤  {repository_name}  ⌄"))
+                        dropdown_trigger_with_icon("▤", repository_name.clone(), c)
+                            .w(px(200.))
                             .id("repository-selector")
                             .cursor_pointer()
-                            .hover(move |style| style.bg(c.surface(c.nav_hover)))
-                            .on_click(move |_, _, cx| {
-                                let _ = entity.update(cx, |shell, cx| shell.open_repository(cx));
+                            .on_click({
+                                let entity = entity.clone();
+                                move |_, _, cx| {
+                                    let _ = entity.update(cx, |shell, cx| {
+                                        shell.header_menu =
+                                            if shell.header_menu == Some(HeaderMenu::Repository) {
+                                                None
+                                            } else {
+                                                Some(HeaderMenu::Repository)
+                                            };
+                                        shell.palette_open = false;
+                                        cx.notify();
+                                    });
+                                }
                             }),
                     )
                     .child(
-                        flat_control(format!("⑂  {branch_name}  ⌄"))
+                        branch_dropdown_trigger(branch_name, c)
+                            .w(px(216.))
                             .id("branch-selector")
                             .cursor_pointer()
-                            .hover(move |style| style.bg(c.surface(c.nav_hover)))
                             .on_click({
-                                let entity = cx.entity();
+                                let entity = entity.clone();
                                 move |_, _, cx| {
                                     let _ = entity.update(cx, |shell, cx| {
-                                        shell.route = Route::Branches;
+                                        shell.header_menu =
+                                            if shell.header_menu == Some(HeaderMenu::Branch) {
+                                                None
+                                            } else {
+                                                Some(HeaderMenu::Branch)
+                                            };
+                                        shell.palette_open = false;
                                         cx.notify();
                                     });
                                 }
@@ -2344,15 +2451,16 @@ impl Shell {
                     .child(unavailable_control("Push"))
                     .child(div().flex_1())
                     .child(
-                        flat_control("⌕  Search / commands  Ctrl+P".to_string())
+                        flat_button("⌕  Search / commands  Ctrl+P", c)
+                            .w(px(196.))
                             .id("search-commands")
                             .cursor_pointer()
-                            .hover(move |style| style.bg(c.surface(c.nav_hover)))
                             .on_click({
                                 let entity = cx.entity();
                                 move |_, _, cx| {
                                     let _ = entity.update(cx, |shell, cx| {
                                         shell.palette_open = true;
+                                        shell.header_menu = None;
                                         shell.palette_selection = 0;
                                         cx.notify();
                                     });
@@ -2360,15 +2468,15 @@ impl Shell {
                             }),
                     )
                     .child(
-                        flat_control("⚙  Settings".to_string())
+                        icon_button("⚙", c)
                             .id("toolbar-settings")
                             .cursor_pointer()
-                            .hover(move |style| style.bg(c.surface(c.nav_hover)))
                             .on_click({
                                 let entity = cx.entity();
                                 move |_, _, cx| {
                                     let _ = entity.update(cx, |shell, cx| {
                                         shell.route = Route::Settings;
+                                        shell.header_menu = None;
                                         shell.palette_open = false;
                                         cx.notify();
                                     });
@@ -2376,15 +2484,15 @@ impl Shell {
                             }),
                     )
                     .child(
-                        flat_control("⋯".to_string())
+                        icon_button("⋯", c)
                             .id("toolbar-more")
                             .cursor_pointer()
-                            .hover(move |style| style.bg(c.surface(c.nav_hover)))
                             .on_click({
                                 let entity = cx.entity();
                                 move |_, _, cx| {
                                     let _ = entity.update(cx, |shell, cx| {
                                         shell.palette_open = true;
+                                        shell.header_menu = None;
                                         shell.palette_selection = 0;
                                         cx.notify();
                                     });
@@ -3506,19 +3614,26 @@ impl Shell {
                                                 .flex()
                                                 .flex_col()
                                                 .gap_1()
-                                                .child(text(
-                                                    format!(
-                                                        "{}{}",
-                                                        if branch.current {
-                                                            "●  "
+                                                .child(
+                                                    div()
+                                                        .flex()
+                                                        .items_center()
+                                                        .gap_2()
+                                                        .child(if branch.current {
+                                                            sidebar_icon("●", c.sage)
                                                         } else {
-                                                            "⑂  "
-                                                        },
-                                                        branch.name
-                                                    ),
-                                                    if branch.current { c.sage } else { c.text },
-                                                    12.,
-                                                ))
+                                                            branch_icon(c.muted)
+                                                        })
+                                                        .child(text(
+                                                            branch.name.clone(),
+                                                            if branch.current {
+                                                                c.sage
+                                                            } else {
+                                                                c.text
+                                                            },
+                                                            12.,
+                                                        )),
+                                                )
                                                 .child(text(branch.subject.clone(), c.muted, 11.)),
                                         )
                                         .child(text(branch.short_hash.clone(), c.muted, 11.)),
@@ -3759,7 +3874,7 @@ impl Shell {
         content
     }
 
-    fn conflicts_route(&self) -> Div {
+    fn conflicts_route(&self, cx: &mut Context<Self>) -> Div {
         let c = self.colors();
         let page = div().flex_1().min_h_0().flex().flex_col().child(
             div()
@@ -3818,6 +3933,12 @@ impl Shell {
                         "The working tree has no unresolved merge or rebase conflicts.",
                     ));
                 } else {
+                    let selected_conflict = self
+                        .selected_conflict
+                        .as_ref()
+                        .filter(|selected| conflicts.contains(selected))
+                        .cloned()
+                        .unwrap_or_else(|| conflicts[0].clone());
                     let mut files = div()
                         .w(px(320.))
                         .min_h_0()
@@ -3840,17 +3961,41 @@ impl Shell {
                                 .child(text(conflicts.len().to_string(), c.sage, 11.)),
                         );
                     for (index, path) in conflicts.iter().enumerate() {
+                        let selected = path == &selected_conflict;
+                        let entity = cx.entity();
+                        let selected_path = path.clone();
                         files = files.child(
                             div()
+                                .id(("conflict-file", index))
                                 .w_full()
+                                .min_h(px(42.))
                                 .px_3()
                                 .py_2()
                                 .flex()
                                 .items_center()
                                 .gap_2()
-                                .border_b_1()
-                                .border_color(rgb(c.line))
-                                .bg(c.surface(if index == 0 { c.nav_selected } else { c.panel }))
+                                .rounded_sm()
+                                .bg(c.surface(if selected { c.nav_selected } else { c.panel }))
+                                .border_1()
+                                .border_color(rgb(if selected {
+                                    c.nav_border_selected
+                                } else {
+                                    c.panel
+                                }))
+                                .cursor_pointer()
+                                .hover(move |style| {
+                                    style.bg(c.surface(if selected {
+                                        c.nav_selected
+                                    } else {
+                                        c.nav_hover
+                                    }))
+                                })
+                                .on_click(move |_, _, cx| {
+                                    let _ = entity.update(cx, |shell, cx| {
+                                        shell.selected_conflict = Some(selected_path.clone());
+                                        cx.notify();
+                                    });
+                                })
                                 .child(sidebar_icon("⚠", c.sage))
                                 .child(
                                     div()
@@ -3905,7 +4050,7 @@ impl Shell {
                                 .border_color(rgb(c.line))
                                 .rounded_sm()
                                 .bg(c.surface(c.panel))
-                                .child(text(conflicts[0].clone(), c.text, 13.))
+                                .child(text(selected_conflict, c.text, 13.))
                                 .child(text(
                                     "Conflict stages are read only in this UI phase.",
                                     c.muted,
@@ -3970,28 +4115,14 @@ impl Shell {
         ] {
             let entity = cx.entity();
             let selected = self.settings.theme == theme;
-            choices = choices.child(
-                button(
-                    if selected {
-                        format!("✓ {label}")
-                    } else {
-                        label.to_string()
-                    },
-                    c,
-                )
-                .id(label)
-                .cursor_pointer()
-                .border_color(rgb(if selected { c.sage } else { c.button_border }))
-                .bg(c.surface(if selected {
-                    c.palette_selected
-                } else {
-                    c.button_bg
-                }))
-                .hover(|style| style.bg(c.surface(c.palette_hover)))
-                .on_click(move |_, _, cx| {
-                    let _ = entity.update(cx, |shell, cx| shell.set_theme(theme, cx));
-                }),
-            );
+            let button = if selected {
+                primary_button(format!("✓ {label}"), c)
+            } else {
+                button(label.to_string(), c)
+            };
+            choices = choices.child(button.id(label).cursor_pointer().on_click(move |_, _, cx| {
+                let _ = entity.update(cx, |shell, cx| shell.set_theme(theme, cx));
+            }));
         }
         let card = |title: &'static str, description: &'static str, content: Div| {
             div()
@@ -4247,6 +4378,7 @@ impl Render for Shell {
             .on_action(cx.listener(Self::changes_route))
             .on_action(cx.listener(Self::settings_route))
             .child(self.chrome(cx))
+            .child(self.header_menu_overlay(cx))
             .child(if self.palette_open {
                 self.palette(cx)
             } else {
@@ -4276,7 +4408,7 @@ impl Render for Shell {
                         Route::Stashes => self.reference_route(Route::Stashes),
                         Route::Worktrees => self.reference_route(Route::Worktrees),
                         Route::Activity => self.activity_route(),
-                        Route::Conflicts => self.conflicts_route(),
+                        Route::Conflicts => self.conflicts_route(cx),
                         Route::Settings => self.settings(cx),
                     }),
             )
@@ -4387,6 +4519,7 @@ fn main() {
                             focus: cx.focus_handle(),
                             palette_open: false,
                             palette_selection: 0,
+                            header_menu: None,
                             settings,
                             system_theme_is_light,
                             appearance_subscription: None,
@@ -4413,6 +4546,7 @@ fn main() {
                             commit_changes: CommitPathView::Empty,
                             commit_tree: CommitPathView::Empty,
                             commit_detail_generation: 0,
+                            selected_conflict: None,
                         };
                         shell.refresh_status(cx);
                         shell
