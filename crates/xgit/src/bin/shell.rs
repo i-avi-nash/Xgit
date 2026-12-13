@@ -3440,6 +3440,78 @@ impl Shell {
     fn all_commits(&self, cx: &mut Context<Self>) -> Div {
         let c = self.colors();
         let (list, graph_available) = self.commit_list(cx);
+        let selected = match &self.repository_status {
+            RepositoryView::Ready {
+                history: Ok(entries),
+                ..
+            } => entries.get(self.selected_commit),
+            _ => None,
+        };
+        let entity = cx.entity();
+        let mut details =
+            div()
+                .h(px(220.))
+                .min_h_0()
+                .flex()
+                .flex_col()
+                .bg(c.surface(c.panel))
+                .border_t_1()
+                .border_color(rgb(c.line))
+                .child(
+                    div().h(px(34.)).px_5().flex().items_center().child(
+                        text("Commit details", c.text, 13.).font_weight(FontWeight::SEMIBOLD),
+                    ),
+                );
+        details = if let Some(entry) = selected {
+            let subject = String::from_utf8_lossy(&entry.subject).into_owned();
+            let author = String::from_utf8_lossy(&entry.author).into_owned();
+            let date = String::from_utf8_lossy(&entry.authored_relative_date).into_owned();
+            details.child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .px_5()
+                    .pb_4()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(text(subject, c.text, 14.).font_weight(FontWeight::SEMIBOLD))
+                    .child(text(format!("Commit: {}", entry.id), c.muted, 11.))
+                    .child(text(format!("Author: {author} · {date}"), c.muted, 11.))
+                    .child(
+                        button("Show changed files", c)
+                            .id("all-commits-show-changes")
+                            .cursor_pointer()
+                            .on_click(move |_, _, cx| {
+                                let _ = entity.update(cx, |shell, cx| {
+                                    shell.detail_tab = DetailTab::Changes;
+                                    shell.load_commit_detail(DetailTab::Changes, cx);
+                                    cx.notify();
+                                });
+                            }),
+                    )
+                    .child(if self.detail_tab == DetailTab::Changes {
+                        self.commit_path_content(DetailTab::Changes, c)
+                    } else {
+                        div()
+                    }),
+            )
+        } else {
+            let message = match &self.repository_status {
+                RepositoryView::NoRepository => "Open a repository to view commit details.",
+                RepositoryView::Loading => "Loading repository history...",
+                RepositoryView::Error(_) => "Repository details are unavailable.",
+                RepositoryView::Ready {
+                    history: Err(_), ..
+                } => "Commit history is unavailable.",
+                RepositoryView::Ready {
+                    history: Ok(entries),
+                    ..
+                } if entries.is_empty() => "No commits yet.",
+                _ => "Select a commit to view details.",
+            };
+            details.child(text(message, c.muted, 12.).px_5())
+        };
         let loaded = match &self.repository_status {
             RepositoryView::Ready {
                 history: Ok(entries),
@@ -3473,6 +3545,7 @@ impl Shell {
             )
             .child(self.commit_columns(graph_available))
             .child(list)
+            .child(details)
     }
     fn select_file(&mut self, file: FileRow, cx: &mut Context<Self>) {
         self.diff_generation = self.diff_generation.wrapping_add(1);
