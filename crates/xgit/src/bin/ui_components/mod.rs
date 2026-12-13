@@ -55,69 +55,56 @@ pub(super) fn icon_button(icon: impl Into<gpui::SharedString>, c: ThemeColors) -
         .child(text(icon, c.text, 14.).font_family("Segoe UI Symbol"))
 }
 
-/// Draws a compact Git branch mark from aligned strokes and round nodes.
+/// Draws the outlined Git branch mark used by the approved navigation design.
 pub(super) fn branch_icon(color: u32) -> Div {
-    div()
-        .relative()
+    div().w(px(16.)).h(px(16.)).child(
+        canvas(
+            |_, _, _| (),
+            move |bounds, _, window, _| {
+                let origin = bounds.origin;
+                let mut path = PathBuilder::stroke(px(1.35));
+
+                // Main branch stem, stopped at the edge of its endpoint nodes.
+                path.move_to(point(origin.x + px(4.), origin.y + px(4.8)));
+                path.line_to(point(origin.x + px(4.), origin.y + px(11.2)));
+
+                // A smooth side branch joins the stem above the lower node.
+                path.move_to(point(origin.x + px(4.), origin.y + px(9.)));
+                path.cubic_bezier_to(
+                    point(origin.x + px(4.), origin.y + px(6.2)),
+                    point(origin.x + px(6.2), origin.y + px(5.)),
+                    point(origin.x + px(9.2), origin.y + px(5.)),
+                );
+
+                // Hollow endpoints, drawn as two arcs each for crisp small circles.
+                for (x, y) in [(4., 3.), (4., 13.), (11., 5.)] {
+                    let center = point(origin.x + px(x), origin.y + px(y));
+                    let radius = point(px(1.8), px(1.8));
+                    path.move_to(point(center.x + px(1.8), center.y));
+                    path.arc_to(
+                        radius,
+                        px(0.),
+                        false,
+                        true,
+                        point(center.x - px(1.8), center.y),
+                    );
+                    path.arc_to(
+                        radius,
+                        px(0.),
+                        false,
+                        true,
+                        point(center.x + px(1.8), center.y),
+                    );
+                }
+
+                if let Ok(path) = path.build() {
+                    window.paint_path(path, rgb(color));
+                }
+            },
+        )
         .w(px(16.))
-        .h(px(16.))
-        .child(
-            div()
-                .absolute()
-                .left(px(4.))
-                .top(px(3.))
-                .w(px(1.5))
-                .h(px(10.))
-                .bg(rgb(color)),
-        )
-        .child(
-            div()
-                .absolute()
-                .left(px(4.))
-                .top(px(6.))
-                .w(px(6.))
-                .h(px(1.5))
-                .bg(rgb(color)),
-        )
-        .child(
-            div()
-                .absolute()
-                .left(px(9.))
-                .top(px(6.))
-                .w(px(1.5))
-                .h(px(3.))
-                .bg(rgb(color)),
-        )
-        .child(
-            div()
-                .absolute()
-                .left(px(2.))
-                .top(px(1.))
-                .w(px(5.))
-                .h(px(5.))
-                .rounded_full()
-                .bg(rgb(color)),
-        )
-        .child(
-            div()
-                .absolute()
-                .left(px(2.))
-                .top(px(10.))
-                .w(px(5.))
-                .h(px(5.))
-                .rounded_full()
-                .bg(rgb(color)),
-        )
-        .child(
-            div()
-                .absolute()
-                .left(px(7.))
-                .top(px(8.))
-                .w(px(5.))
-                .h(px(5.))
-                .rounded_full()
-                .bg(rgb(color)),
-        )
+        .h(px(16.)),
+    )
 }
 
 pub(super) fn branch_dropdown_trigger(label: impl Into<gpui::SharedString>, c: ThemeColors) -> Div {

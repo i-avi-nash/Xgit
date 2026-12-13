@@ -1,7 +1,9 @@
 //! Native workbench preview with read-only status and recent history.
+mod conflict_stages;
 mod settings_search_input;
 mod ui_components;
 
+use conflict_stages::{parse_unmerged_stages, StageEntry};
 use gpui::{
     actions, anchored, canvas, div, point, prelude::*, px, rgb, rgba, size, uniform_list, App,
     Application, Bounds, Context, Div, FocusHandle, Focusable, FontWeight, KeyBinding, PathBuilder,
@@ -307,6 +309,21 @@ enum FileDiff {
 }
 
 #[derive(Clone)]
+enum ConflictStageContent {
+    Missing,
+    Text(String),
+    Message(&'static str),
+}
+
+#[derive(Clone)]
+enum ConflictPreviewState {
+    Empty,
+    Loading,
+    Ready([ConflictStageContent; 3]),
+    Error(&'static str),
+}
+
+#[derive(Clone)]
 struct CommitPathRow {
     status: Option<String>,
     path: String,
@@ -376,6 +393,90 @@ enum WorktreeView {
     Loading,
     Ready(Vec<WorktreeRow>),
     Error(String),
+}
+
+fn read_conflict_preview(
+    root: &std::path::Path,
+    path: &[u8],
+) -> Result<[ConflictStageContent; 3], &'static str> {
+    let output = GitProcessService
+        .run(
+            GitCommand::new("git")
+                .current_dir(root)
+                .arg("ls-files")
+                .arg("--unmerged")
+                .arg("--stage")
+                .arg("-z")
+                .output_limit(512 * 1024)
+                .timeout(Duration::from_secs(15)),
+        )
+        .map_err(|_| "Could not read conflict stages.")?;
+    if !output.status.success() || output.stdout.was_truncated {
+        return Err("Conflict stage list is unavailable or exceeds its preview limit.");
+    }
+    let records = parse_unmerged_stages(&output.stdout.bytes)
+        .map_err(|_| "Git returned malformed conflict stage data.")?;
+    let stages = records
+        .into_iter()
+        .find(|record| record.path == path)
+        .ok_or("No index stages were found for this conflict.")?;
+
+    Ok([
+        read_conflict_stage(root, stages.base),
+        read_conflict_stage(root, stages.ours),
+        read_conflict_stage(root, stages.theirs),
+    ])
+}
+
+fn read_conflict_stage(root: &std::path::Path, stage: Option<StageEntry>) -> ConflictStageContent {
+    let Some(stage) = stage else {
+        return ConflictStageContent::Missing;
+    };
+    if stage.mode == 0o160000 {
+        return ConflictStageContent::Message("Submodule entries have no text preview.");
+    }
+    let object_id = std::str::from_utf8(&stage.object_id).expect("validated Git object ID");
+    let output = match GitProcessService.run(
+        GitCommand::new("git")
+            .current_dir(root)
+            .arg("cat-file")
+            .arg("blob")
+            .arg(object_id)
+            .output_limit(32 * 1024)
+            .timeout(Duration::from_secs(10)),
+    ) {
+        Ok(output) if output.status.success() => output,
+        _ => return ConflictStageContent::Message("Stage content is unavailable."),
+    };
+    if output.stdout.was_truncated {
+        return ConflictStageContent::Message("Stage exceeds the 32 KiB preview limit.");
+    }
+    if output.stdout.bytes.contains(&0) {
+        return ConflictStageContent::Message("Binary content has no text preview.");
+    }
+    let Ok(source) = String::from_utf8(output.stdout.bytes) else {
+        return ConflictStageContent::Message("Non-UTF-8 content has no text preview.");
+    };
+    if source.is_empty() {
+        return ConflictStageContent::Text("(empty file)".into());
+    }
+    let lines = source
+        .lines()
+        .take(8)
+        .map(|line| {
+            let mut characters = line.chars();
+            let mut preview = characters.by_ref().take(160).collect::<String>();
+            if characters.next().is_some() {
+                preview.push('…');
+            }
+            preview
+        })
+        .collect::<Vec<_>>();
+    let mut preview = lines.join("\n");
+    if source.lines().count() > 8 {
+        preview.push_str("\n…");
+    }
+    ConflictStageContent::Text(preview)
 }
 
 fn parse_worktrees(bytes: &[u8]) -> Result<Vec<WorktreeRow>, String> {
@@ -864,6 +965,9 @@ struct Shell {
     commit_tree: CommitPathView,
     commit_detail_generation: u64,
     selected_conflict: Option<String>,
+    selected_conflict_path: Option<Vec<u8>>,
+    conflict_preview_generation: u64,
+    conflict_preview: ConflictPreviewState,
 }
 
 impl Focusable for Shell {
@@ -1834,6 +1938,9 @@ impl Shell {
         self.diff_generation = self.diff_generation.wrapping_add(1);
         self.selected_file = None;
         self.selected_conflict = None;
+        self.selected_conflict_path = None;
+        self.conflict_preview_generation = self.conflict_preview_generation.wrapping_add(1);
+        self.conflict_preview = ConflictPreviewState::Empty;
         self.file_diff = FileDiff::Empty;
         self.status_generation = self.status_generation.wrapping_add(1);
         self.local_branches = LocalBranchView::Empty;
@@ -2258,7 +2365,7 @@ impl Shell {
             .border_1()
             .border_color(rgb(c.line))
             .rounded_sm()
-            .bg(c.surface(c.panel));
+            .bg(rgba((c.panel << 8) | 248));
         let mut left = px(16.);
         match self.header_menu {
             None => {}
@@ -2325,10 +2432,31 @@ impl Shell {
                 });
             }
         }
-        anchored()
-            .position(point(left, px(78.)))
-            .snap_to_window()
-            .child(menu)
+        let Some(_) = self.header_menu else {
+            return div();
+        };
+        let entity = cx.entity();
+        div()
+            .absolute()
+            .inset_0()
+            .child(
+                div()
+                    .id("header-menu-dismiss")
+                    .absolute()
+                    .inset_0()
+                    .on_click(move |_, _, cx| {
+                        let _ = entity.update(cx, |shell, cx| {
+                            shell.header_menu = None;
+                            cx.notify();
+                        });
+                    }),
+            )
+            .child(
+                anchored()
+                    .position(point(left, px(78.)))
+                    .snap_to_window()
+                    .child(menu),
+            )
     }
 
     fn chrome(&self, cx: &mut Context<Self>) -> Div {
@@ -3031,6 +3159,41 @@ impl Shell {
                     }
                     Ok(patch) => FileDiff::Patch(patch),
                     Err(message) => FileDiff::Message(message),
+                };
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn load_conflict_preview(&mut self, path: Vec<u8>, cx: &mut Context<Self>) {
+        self.selected_conflict = Some(display_git_path(&path));
+        self.selected_conflict_path = Some(path.clone());
+        self.conflict_preview_generation = self.conflict_preview_generation.wrapping_add(1);
+        let generation = self.conflict_preview_generation;
+        let RepositoryView::Ready { root, .. } = &self.repository_status else {
+            self.conflict_preview = ConflictPreviewState::Empty;
+            cx.notify();
+            return;
+        };
+        let root = root.clone();
+        self.conflict_preview = ConflictPreviewState::Loading;
+        cx.notify();
+        let request_path = path.clone();
+        let work = cx
+            .background_executor()
+            .spawn(async move { read_conflict_preview(&root, &request_path) });
+        cx.spawn(async move |entity, cx| {
+            let result = work.await;
+            let _ = entity.update(cx, |shell, cx| {
+                if shell.conflict_preview_generation != generation
+                    || shell.selected_conflict_path.as_deref() != Some(path.as_slice())
+                {
+                    return;
+                }
+                shell.conflict_preview = match result {
+                    Ok(stages) => ConflictPreviewState::Ready(stages),
+                    Err(message) => ConflictPreviewState::Error(message),
                 };
                 cx.notify();
             });
@@ -3878,7 +4041,7 @@ impl Shell {
         content
     }
 
-    fn conflicts_route(&self, cx: &mut Context<Self>) -> Div {
+    fn conflicts_route(&mut self, cx: &mut Context<Self>) -> Div {
         let c = self.colors();
         let page = div().flex_1().min_h_0().flex().flex_col().child(
             div()
@@ -3924,7 +4087,7 @@ impl Shell {
                     .iter()
                     .filter_map(|entry| match entry {
                         StatusEntry::Unmerged { path, .. } => {
-                            Some(String::from_utf8_lossy(path.as_bytes()).into_owned())
+                            Some((path.as_bytes().to_vec(), display_git_path(path.as_bytes())))
                         }
                         _ => None,
                     })
@@ -3937,12 +4100,18 @@ impl Shell {
                         "The working tree has no unresolved merge or rebase conflicts.",
                     ));
                 } else {
-                    let selected_conflict = self
-                        .selected_conflict
+                    let selected_conflict_path = self
+                        .selected_conflict_path
                         .as_ref()
-                        .filter(|selected| conflicts.contains(selected))
+                        .filter(|selected| conflicts.iter().any(|(path, _)| path == *selected))
                         .cloned()
-                        .unwrap_or_else(|| conflicts[0].clone());
+                        .unwrap_or_else(|| conflicts[0].0.clone());
+                    if self.selected_conflict_path.as_deref()
+                        != Some(selected_conflict_path.as_slice())
+                    {
+                        self.load_conflict_preview(selected_conflict_path.clone(), cx);
+                    }
+                    let selected_conflict = display_git_path(&selected_conflict_path);
                     let mut files = div()
                         .w(px(320.))
                         .min_h_0()
@@ -3964,10 +4133,10 @@ impl Shell {
                                 .child(text("UNRESOLVED FILES", c.muted, 10.))
                                 .child(text(conflicts.len().to_string(), c.sage, 11.)),
                         );
-                    for (index, path) in conflicts.iter().enumerate() {
-                        let selected = path == &selected_conflict;
+                    for (index, (raw_path, display_path)) in conflicts.iter().enumerate() {
+                        let selected = raw_path == &selected_conflict_path;
                         let entity = cx.entity();
-                        let selected_path = path.clone();
+                        let selected_path = raw_path.clone();
                         files = files.child(
                             div()
                                 .id(("conflict-file", index))
@@ -3996,8 +4165,7 @@ impl Shell {
                                 })
                                 .on_click(move |_, _, cx| {
                                     let _ = entity.update(cx, |shell, cx| {
-                                        shell.selected_conflict = Some(selected_path.clone());
-                                        cx.notify();
+                                        shell.load_conflict_preview(selected_path.clone(), cx);
                                     });
                                 })
                                 .child(sidebar_icon("⚠", c.sage))
@@ -4007,17 +4175,36 @@ impl Shell {
                                         .flex()
                                         .flex_col()
                                         .gap_1()
-                                        .child(text(path.clone(), c.text, 11.).w_full().truncate())
-                                        .child(text("Both modified", c.muted, 10.)),
+                                        .child(
+                                            text(display_path.clone(), c.text, 11.)
+                                                .w_full()
+                                                .truncate(),
+                                        )
+                                        .child(text("Unresolved", c.muted, 10.)),
                                 ),
                         );
                     }
                     let mut stages = div().flex().gap_2();
-                    for (label, description) in [
-                        ("BASE", "Common ancestor preview unavailable"),
-                        ("OURS", "Current branch preview unavailable"),
-                        ("THEIRS", "Incoming branch preview unavailable"),
-                    ] {
+                    for (index, label) in ["BASE", "OURS", "THEIRS"].into_iter().enumerate() {
+                        let preview = match &self.conflict_preview {
+                            ConflictPreviewState::Empty | ConflictPreviewState::Loading => {
+                                text("Loading stage preview…", c.muted, 10.)
+                            }
+                            ConflictPreviewState::Error(message) => text(*message, c.muted, 10.),
+                            ConflictPreviewState::Ready(contents) => match &contents[index] {
+                                ConflictStageContent::Missing => {
+                                    text("No stage content for this file.", c.muted, 10.)
+                                }
+                                ConflictStageContent::Text(contents) => {
+                                    text(contents.clone(), c.text, 10.)
+                                        .font_family("Cascadia Mono")
+                                        .w_full()
+                                }
+                                ConflictStageContent::Message(message) => {
+                                    text(*message, c.muted, 10.)
+                                }
+                            },
+                        };
                         stages = stages.child(
                             div()
                                 .flex_1()
@@ -4032,7 +4219,14 @@ impl Shell {
                                 .rounded_sm()
                                 .bg(c.surface(c.panel))
                                 .child(text(label, c.muted, 10.))
-                                .child(text(description, c.muted, 11.)),
+                                .child(
+                                    div()
+                                        .id(("conflict-stage-content", index))
+                                        .flex_1()
+                                        .min_h_0()
+                                        .overflow_y_scroll()
+                                        .child(preview),
+                                ),
                         );
                     }
                     body = div()
@@ -4460,7 +4654,6 @@ impl Render for Shell {
             .on_action(cx.listener(Self::changes_route))
             .on_action(cx.listener(Self::settings_route))
             .child(self.chrome(cx))
-            .child(self.header_menu_overlay(cx))
             .child(if self.palette_open {
                 self.palette(cx)
             } else {
@@ -4525,6 +4718,7 @@ impl Render for Shell {
                         11.,
                     )),
             )
+            .child(self.header_menu_overlay(cx))
     }
 }
 
@@ -4694,6 +4888,9 @@ fn main() {
                             commit_tree: CommitPathView::Empty,
                             commit_detail_generation: 0,
                             selected_conflict: None,
+                            selected_conflict_path: None,
+                            conflict_preview_generation: 0,
+                            conflict_preview: ConflictPreviewState::Empty,
                         };
                         shell.refresh_status(cx);
                         shell
